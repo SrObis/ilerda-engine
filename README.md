@@ -157,6 +157,15 @@ A la cerca, una posició sense enroc i amb el comptador de 50 jugades a 0 que é
 
 Com que les partides normals gairebé no arriben a aquests finals, es va mesurar amb un llibre de 1.386 finals guanyats (`tools/syzygy/finals-guanyats.epd`, de 3 a 6 peces, DTZ entre 10 i 100): 2.000 partides a 10+0,1 contra la 0.14.0, totes dues amb taules, **+108,7 ± 13,0 Elo** (+1000 =606 -394). Amb el bàndol guanyador la 0.14.1 converteix 1.000 de 1.000 i la 0.14.0 només 394 (606 taules, 260 per la regla dels 50). Mesura la conversió dels finals, no la força general. Sense `SyzygyPath`, la cerca és idèntica.
 
+## Ponder (esborrany, sense commit)
+
+El motor declara l'opció UCI `Ponder` i accepta `go ponder` / `ponderhit`. Amb `ponder` activat a la interfície (a `lichess-bot`: `ponder: true` a la configuració del motor), després de cada jugada el motor continua cercant mentre l'rival pensa, sobre la jugada que n'espera (`bestmove X ponder Y`).
+
+- **Jugada prevista:** la que la taula de transposició té per a la posició després de la nostra jugada. Si no n'hi ha cap o no és legal, no s'envia `ponder`.
+- **`ponderhit`:** el temps de la jugada es compta des del `ponderhit`; la cerca ja feta no es perd. Si l'rival juga una altra cosa, la interfície envia `stop` i es reinicia la cerca.
+- **Cost:** durant el torn de l'rival s'usen els mateixos fils (`Threads`). Amb poca CPU lliure no convé activar-ho.
+- **Prova:** 400 partides a 5+0,05 contra la 0.16.0 (un fil, 4 simultànies): +120 =232 −48, +63 ± 22 Elo, sense derrotes per temps. A cutechess no mesura el guany real perquè els motors comparteixen CPU; cal comprovar-ho a Lichess.
+
 ## Multifil (Lazy SMP)
 
 L'opció `Threads` (1 a 256, 1 per defecte) activa els fils ajudants. Cada fil té els seus killers, *history* i tauler; només es comparteix la taula de transposició.

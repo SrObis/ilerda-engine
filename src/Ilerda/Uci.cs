@@ -79,6 +79,7 @@ public static class Uci
                     Send("option name Clear Hash type button");
                     Send("option name Threads type spin default 1 min 1 max 256");
                     Send("option name MoveOverhead type spin default 20 min 0 max 5000");
+                    Send("option name Ponder type check default false");
                     Send("option name LmrDiv type spin default 225 min 50 max 1000");
                     Send("option name LmrStart type spin default 5 min 2 max 20");
                     Send("option name LmrHist type spin default 2500 min 100 max 100000");
@@ -128,6 +129,8 @@ public static class Uci
                         searcher.NewGame();
                         break;
                     }
+                    // setoption name Ponder value true|false: només informa la interfície; el motor sempre sap pensar a l'espera.
+                    if (t.Length >= 3 && t[1] == "name" && t[2].Equals("Ponder", StringComparison.OrdinalIgnoreCase)) break;
                     // setoption name Hash value <mb>
                     if (t.Length >= 5 && t[1] == "name" && t[3] == "value" && int.TryParse(t[4], out int ov))
                     {
@@ -160,6 +163,11 @@ public static class Uci
                 case "go":
                     StopSearch();
                     StartSearch(pos.Clone(), t, searcher, moveOverhead, tm, tmDiv, tmHard, out worker);
+                    break;
+
+                case "ponderhit":
+                    // L'rival ha jugat la jugada prevista: la cerca en curs passa a tenir el temps de "go ponder".
+                    if (searcher.Pondering) searcher.PonderHit(PendLimit, PendSoft);
                     break;
 
                 case "stop":
@@ -269,6 +277,9 @@ public static class Uci
         return false;
     }
 
+    // Temps que es donarà a la cerca quan arribi "ponderhit" (calculat amb el "go ponder").
+    static long PendLimit, PendSoft;
+
     static long ArgLong(string[] t, ref int i) =>
         i + 1 < t.Length && long.TryParse(t[i + 1], out long v) ? (i++, v).Item2 : 0;
 
@@ -276,7 +287,7 @@ public static class Uci
     {
         long wtime = 0, btime = 0, winc = 0, binc = 0, movetime = 0;
         int movestogo = 0, depth = 64;
-        bool infinite = false, hasTime = false;
+        bool infinite = false, hasTime = false, ponder = false;
 
         for (int i = 1; i < t.Length; i++)
         {
@@ -290,6 +301,7 @@ public static class Uci
                 case "movetime": movetime = ArgLong(t, ref i); break;
                 case "depth": depth = (int)Math.Clamp(ArgLong(t, ref i), 1, 64); break;
                 case "infinite": infinite = true; break;
+                case "ponder": ponder = true; break;
             }
         }
 
@@ -318,8 +330,19 @@ public static class Uci
             soft = Math.Min(soft, limit);
         }
 
+        // "go ponder": es pensa sense límit sobre la jugada prevista de l'rival, i el temps real es guarda per a "ponderhit".
+        if (ponder)
+        {
+            PendLimit = limit;
+            PendSoft = soft;
+            limit = 0;
+            soft = 0;
+        }
+
         // Si "stop" arriba abans que el fil comenci, no es perdi: es restableix aquí, no dins de Think.
         searcher.Stop = false;
+        searcher.Pondering = ponder;
+        searcher.Ready.Reset();
         worker = new Thread(() =>
         {
             int best = searcher.Think(pos, depth, limit, Send, soft);
@@ -327,7 +350,13 @@ public static class Uci
             {
                 while (!searcher.Stop) Thread.Sleep(5);
             }
-            Send($"bestmove {MoveGen.ToUci(best)}");
+            else if (ponder)
+            {
+                // Si la cerca acaba abans d'hora (mat, profunditat màxima), no es respon fins a "ponderhit" o "stop".
+                while (searcher.Pondering && !searcher.Stop) Thread.Sleep(1);
+            }
+            int pm = searcher.PonderMove(pos, best);
+            Send(pm != 0 ? $"bestmove {MoveGen.ToUci(best)} ponder {MoveGen.ToUci(pm)}" : $"bestmove {MoveGen.ToUci(best)}");
         }, 16 * 1024 * 1024);
         worker.Start();
     }
