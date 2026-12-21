@@ -23,6 +23,7 @@ if (args.Length >= 4 && args[0] == "datagen")
     {
         if (args[i] == "--finals") DataGen.Endgames = true;
         else if (args[i] == "--syzygy") { if (!Syzygy.Init(args[++i], out string msg)) { Console.WriteLine($"datagen: {msg}"); return 1; } }
+        else if (args[i] == "--xarxa") { if (!Nnue.Load(args[++i], out string nerr)) { Console.WriteLine($"datagen: {nerr}"); return 1; } }
         else dp.Add(args[i]);
     }
     DataGen.Run(
