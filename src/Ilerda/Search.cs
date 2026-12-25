@@ -636,6 +636,7 @@ public sealed class Searcher
                 PickBest(moves, scores, i, n);
                 m = moves[i];
             }
+            if (See.Loses(_pos, m)) continue; // SEE: a la quiescència les captures perdedores no es miren
             if (!_pos.MakeMove(m)) continue;
             int score = -Quiesce(-beta, -alpha, ply + 1);
             _pos.UnmakeMove();
@@ -661,7 +662,12 @@ public sealed class Searcher
             int attacker = _pos.Board[from] % 6;
             int score = 0;
             int victim = MoveGen.Flag(m) == MoveGen.FlagEp ? Pc.Pawn : (_pos.Board[to] == -1 ? -1 : _pos.Board[to] % 6);
-            if (victim >= 0) score = 10000 + Eval.Value[victim] * 10 - attacker;
+            if (victim >= 0)
+            {
+                score = 10000 + Eval.Value[victim] * 10 - attacker;
+                // Les captures que perden material van darrere de totes les jugades tranquil·les.
+                if (See.Loses(_pos, m)) score -= 40000;
+            }
             int promo = MoveGen.Promo(m);
             if (promo != 0) score += 9000 + Eval.Value[promo];
             else if (victim < 0 && ply >= 0 && ply < 128)

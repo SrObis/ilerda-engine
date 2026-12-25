@@ -1,5 +1,11 @@
 # Canvis
 
+## 0.16.2 — SEE a la quiescència i a l'ordenació
+
+- `See.cs`: *static exchange evaluation*. Les captures que perden material no es cerquen a la quiescència i a la cerca principal van darrere de les jugades tranquil·les.
+- **Resultat** contra la 0.16.1 (10+0,1, xarxa de 512, un fil): +65 =183 −28 en 276 partides, +47 ± 24 Elo (SPRT [0, 10] acceptat). Un primer matx, aturat a 537 partides sense decisió, donava +106 =351 −80 (uns +17): el guany real és probablement més petit que +47.
+- `bench 12` fa 10.569.965 nodes.
+
 ## 0.16.1 — Ponder (pensar durant el torn del rival)
 
 **Problema.** A 5+0 el motor no feia res mentre l'rival pensava: tot aquest temps (la meitat de la partida) es perdia. Amb una CPU de 6 nuclis o més hi ha capacitat de sobra per seguir cercant.
