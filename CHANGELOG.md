@@ -1,6 +1,6 @@
 # Canvis
 
-## 0.16.1 — Ponder (pensar durant el torn de l'rival) [ESBORRANY, sense commit]
+## 0.16.1 — Ponder (pensar durant el torn del rival)
 
 **Problema.** A 5+0 el motor no feia res mentre l'rival pensava: tot aquest temps (la meitat de la partida) es perdia. Amb una CPU de 6 nuclis o més hi ha capacitat de sobra per seguir cercant.
 
@@ -13,6 +13,8 @@
 - Sense `go ponder`, la cerca hauria de ser la de sempre (`bench 12` fa 10.965.101 nodes, la mateixa signatura que la 0.16.0: comprovat).
 
 **Resultat.** Prova de protocol UCI amb un script (7 comprovacions: opció declarada, `bestmove` amb `ponder` legal, no respon abans de `ponderhit`, respon poc després de `ponderhit`, `stop` immediat, cerca normal després d'una jugada fallada, cerca que acaba aviat) i matx de comprovació contra la 0.16.0 (5+0,05, 4 simultànies, 1 fil, `tools/obertures.epd`, 400 partides, cutechess amb `ponder`): **+120 =232 −48, 59,0 %, +63 ± 22 Elo**, sense derrotes per temps ni jugades il·legals. **Això no mesura el guany real**: a cutechess els dos motors comparteixen CPU i el que pensa en el torn de l'altre usa nuclis lliures. El guany veritable només es veurà a Lichess (`ponder: true` a `lichess-bot`).
+
+**Correcció del temps.** En rebre `ponderhit`, al límit dur i al temps òptim se'ls descompta part del que ja s'ha pensat: sense això el motor gastava més rellotge que sense ponder (9 derrotes per temps en 200 partides a 30+0). Amb la correcció: +49 =132 −19 en 200 partides a 30+0, +52 ± 28 Elo, cap derrota per temps.
 
 ## 0.16.0 — Xarxa nova entrenada amb 518 M de posicions de la 0.15.3
 

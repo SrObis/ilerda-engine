@@ -116,12 +116,20 @@ public sealed class Searcher
 
     /// <summary>
     /// "ponderhit": l'rival ha jugat la jugada prevista. La cerca en curs continua i passa a tenir temps:
-    /// el límit dur i el temps òptim es compten des d'ara, no des que va començar la cerca.
+    /// el límit dur i el temps òptim es compten des d'ara, però es retallen segons el que ja s'ha pensat
+    /// a l'espera: sense això el motor gastava més rellotge que sense ponder i perdia per temps.
     /// </summary>
     public void PonderHit(long limitMs, long softMs)
     {
         Ready.Wait(1000); // la cerca ha d'haver començat (Think restableix el rellotge i els límits en arrencar)
         long b = _sw.ElapsedMilliseconds;
+        if (softMs > 0)
+        {
+            // Límit dur: el temps pensat a l'espera es descompta, fins a un mínim d'un temps òptim.
+            limitMs = Math.Min(limitMs, Math.Max(softMs, limitMs - b));
+            // Temps òptim: es descompta la meitat del que s'ha pensat, amb un mínim d'una quarta part.
+            softMs = Math.Max(1, Math.Max(softMs - b / 2, softMs / 4));
+        }
         Volatile.Write(ref _ponderBase, b);
         Volatile.Write(ref _softMs, softMs > 0 ? b + softMs : 0);
         Volatile.Write(ref _limitMs, limitMs > 0 ? b + limitMs : 0);

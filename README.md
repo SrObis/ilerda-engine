@@ -4,7 +4,7 @@
 
 Motor d'escacs UCI escrit en C#, fet des de zero. Ilerda és el nom romà de Lleida.
 
-**Estat:** v0.16.0 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
+**Estat:** v0.16.1 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, ponder, cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
 
 ## Què inclou
 
@@ -47,7 +47,7 @@ Per jugar-hi, afegeix l'executable (`src/Ilerda/bin/Release/net8.0/`) a Arena, E
 
 `.\tools\publicar.ps1` genera a `dist\` els executables de la versió actual per a **Windows x64** i **Linux x64** (autocontinguts, un sol fitxer, no cal tenir .NET) i un `.zip` de cada un amb la llicència. No es fa servir NativeAOT a propòsit: la xarxa NNUE usa `Vector<T>`, que amb JIT tria AVX2 (o el que tingui la CPU) en executar-se, i amb AOT quedaria fixada al mínim (SSE2). Cal una CPU x64 qualsevol; no hi ha instruccions específiques.
 
-Opcions UCI principals: `Hash` (64 MB per defecte, fins a 16.384 MB: més enllà el límit de mida dels arrays de .NET no deixaria fer la taula més gran), `Clear Hash` (botó: buida la taula de transposició i les taules d'història), `Threads` (1 per defecte, fins a 256), `MoveOverhead`, `SyzygyPath` (carpetes separades per `;` a Windows i `:` a Linux) i `EvalFile`. No hi ha `Ponder`.
+Opcions UCI principals: `Hash` (64 MB per defecte, fins a 16.384 MB: més enllà el límit de mida dels arrays de .NET no deixaria fer la taula més gran), `Clear Hash` (botó: buida la taula de transposició i les taules d'història), `Threads` (1 per defecte, fins a 256), `MoveOverhead`, `SyzygyPath` (carpetes separades per `;` a Windows i `:` a Linux) `EvalFile` i `Ponder`.
 
 ## Comparar versions
 
@@ -157,7 +157,7 @@ A la cerca, una posició sense enroc i amb el comptador de 50 jugades a 0 que é
 
 Com que les partides normals gairebé no arriben a aquests finals, es va mesurar amb un llibre de 1.386 finals guanyats (`tools/syzygy/finals-guanyats.epd`, de 3 a 6 peces, DTZ entre 10 i 100): 2.000 partides a 10+0,1 contra la 0.14.0, totes dues amb taules, **+108,7 ± 13,0 Elo** (+1000 =606 -394). Amb el bàndol guanyador la 0.14.1 converteix 1.000 de 1.000 i la 0.14.0 només 394 (606 taules, 260 per la regla dels 50). Mesura la conversió dels finals, no la força general. Sense `SyzygyPath`, la cerca és idèntica.
 
-## Ponder (esborrany, sense commit)
+## Ponder
 
 El motor declara l'opció UCI `Ponder` i accepta `go ponder` / `ponderhit`. Amb `ponder` activat a la interfície (a `lichess-bot`: `ponder: true` a la configuració del motor), després de cada jugada el motor continua cercant mentre l'rival pensa, sobre la jugada que n'espera (`bestmove X ponder Y`).
 
