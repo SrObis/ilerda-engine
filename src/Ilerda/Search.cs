@@ -16,6 +16,7 @@ public sealed class Searcher
     readonly Stopwatch _sw = new();
     long _limitMs;   // límit dur: la cerca s'atura encara que sigui a mitja iteració
     long _softMs;    // temps òptim (0 = no n'hi ha): no s'inicia cap iteració nova passat aquest temps, ajustat per l'estabilitat
+    long _ponderBase; // ms ja gastats quan arriba "ponderhit": el rellotge de la jugada compta des d'aquí
     bool _stopped;
     int _rootBest;
 
@@ -103,6 +104,53 @@ public sealed class Searcher
     }
 
     public volatile bool Stop;
+
+    /// <summary>
+    /// Cert mentre la cerca és de "go ponder": pensa sense límit de temps sobre la jugada prevista de l'rival.
+    /// Es posa a fals amb <see cref="PonderHit"/> (o amb Stop, que talla la cerca).
+    /// </summary>
+    public volatile bool Pondering;
+
+    /// <summary>S'activa quan Think ha inicialitzat el rellotge i els límits (necessari perquè "ponderhit" no es perdi).</summary>
+    public readonly ManualResetEventSlim Ready = new(false);
+
+    /// <summary>
+    /// "ponderhit": l'rival ha jugat la jugada prevista. La cerca en curs continua i passa a tenir temps:
+    /// el límit dur i el temps òptim es compten des d'ara, però es retallen segons el que ja s'ha pensat
+    /// a l'espera: sense això el motor gastava més rellotge que sense ponder i perdia per temps.
+    /// </summary>
+    public void PonderHit(long limitMs, long softMs)
+    {
+        Ready.Wait(1000); // la cerca ha d'haver començat (Think restableix el rellotge i els límits en arrencar)
+        long b = _sw.ElapsedMilliseconds;
+        if (softMs > 0)
+        {
+            // Límit dur: el temps pensat a l'espera es descompta, fins a un mínim d'un temps òptim.
+            limitMs = Math.Min(limitMs, Math.Max(softMs, limitMs - b));
+            // Temps òptim: es descompta la meitat del que s'ha pensat, amb un mínim d'una quarta part.
+            softMs = Math.Max(1, Math.Max(softMs - b / 2, softMs / 4));
+        }
+        Volatile.Write(ref _ponderBase, b);
+        Volatile.Write(ref _softMs, softMs > 0 ? b + softMs : 0);
+        Volatile.Write(ref _limitMs, limitMs > 0 ? b + limitMs : 0);
+        Pondering = false;
+    }
+
+    /// <summary>
+    /// Jugada que s'espera de l'rival després de <paramref name="best"/>: la que la taula de transposició
+    /// recorda per a la posició resultant (la nostra PV només guarda la primera jugada). 0 si no n'hi ha o no és legal.
+    /// </summary>
+    public int PonderMove(Position pos, int best)
+    {
+        if (best == 0) return 0;
+        var p = pos.Clone();
+        if (!p.MakeMove(best)) return 0;
+        if (!_tt.Probe(p.Key, out int tm, out _, out _, out _, out _) || tm == 0) return 0;
+        int full = MoveGen.PseudoLegal(p, tm);
+        if (full == 0 || !p.MakeMove(full)) return 0;
+        return full;
+    }
+
     public int BestMove { get; private set; }
 
     /// <summary>Puntuació (cp, des del bàndol que juga) de l'última iteració completada.</summary>
@@ -159,9 +207,11 @@ public sealed class Searcher
 
     public int Think(Position pos, int maxDepth, long timeMs, Action<string>? info, long softMs = 0)
     {
+        _ponderBase = 0;
         _limitMs = timeMs;
         _softMs = softMs;
         _sw.Restart();
+        Ready.Set();
         _halt = false;
         _tt.NewSearch();
 
@@ -268,19 +318,22 @@ public sealed class Searcher
             if (NodeLimit > 0 && _nodes >= NodeLimit) break;
             // Temps tou: una iteració nova costa uns 2-3 cops l'anterior, així que si ja s'ha gastat
             // més de la fracció SoftTime del límit no s'arriba a acabar i només es malgasta el temps.
-            if (_limitMs > 0 && ms * 100 >= _limitMs * _softTime) break;
+            // (Quan es pensa a l'espera de l'rival, el límit és 0 i això no s'aplica; després de "ponderhit" el rellotge
+            // compta des de _ponderBase. S'ha de llegir _limitMs abans que _ponderBase: PonderHit els escriu a l'inrevés.)
+            long lim = Volatile.Read(ref _limitMs), pb = Volatile.Read(ref _ponderBase);
+            if (lim > 0 && (ms - pb) * 100 >= (lim - pb) * _softTime) break;
 
             // Temps òptim: si la millor jugada es manté, s'acaba abans; si canvia o la puntuació
             // cau respecte de la iteració anterior, es pensa més (sempre dins del límit dur).
-            if (_softMs > 0)
-            {
-                stable = depth > 1 && BestMove == prevBest ? stable + 1 : 0;
-                double scale = StabilityScale[Math.Min(stable, StabilityScale.Length - 1)];
-                if (depth > 1 && score < prevScore) scale *= 1.0 + Math.Min(prevScore - score, 100) / 200.0;
-                prevBest = BestMove;
-                prevScore = score;
-                if (depth >= 4 && ms >= _softMs * scale) break;
-            }
+            // L'estabilitat es compta sempre, també mentre es pensa a l'espera de l'rival.
+            stable = depth > 1 && BestMove == prevBest ? stable + 1 : 0;
+            double scale = StabilityScale[Math.Min(stable, StabilityScale.Length - 1)];
+            if (depth > 1 && score < prevScore) scale *= 1.0 + Math.Min(prevScore - score, 100) / 200.0;
+            prevBest = BestMove;
+            prevScore = score;
+            long soft = Volatile.Read(ref _softMs);
+            pb = Volatile.Read(ref _ponderBase);
+            if (soft > 0 && depth >= 4 && ms - pb >= (soft - pb) * scale) break;
         }
     }
 
@@ -434,6 +487,10 @@ public sealed class Searcher
             // La legalitat i l'escac es miren sense fer la jugada (excepte l'enroc), que és molt més barat.
             bool futile = quiet && legal >= 1 && !pv && !inCheck && depth <= 4 && alpha > -Mate + 100
                           && staticEval + _futMargin * depth <= alpha;
+            // Poda de jugades tardanes (LMP): a poca profunditat, les tranquil·les del final de la llista
+            // gairebé mai no són la millor. Es tracten com les fútils (les que donen escac es cerquen igual).
+            futile |= quiet && !pv && !inCheck && ply > 0 && depth <= 4 && best > -Mate + 100
+                      && legal >= 3 + depth * depth;
             if (futile && MoveGen.Flag(m) != MoveGen.FlagCastle)
             {
                 if (!_pos.QuietLegal(m)) continue;
@@ -583,6 +640,7 @@ public sealed class Searcher
                 PickBest(moves, scores, i, n);
                 m = moves[i];
             }
+            if (See.Loses(_pos, m)) continue; // SEE: a la quiescència les captures perdedores no es miren
             if (!_pos.MakeMove(m)) continue;
             int score = -Quiesce(-beta, -alpha, ply + 1);
             _pos.UnmakeMove();
@@ -608,7 +666,12 @@ public sealed class Searcher
             int attacker = _pos.Board[from] % 6;
             int score = 0;
             int victim = MoveGen.Flag(m) == MoveGen.FlagEp ? Pc.Pawn : (_pos.Board[to] == -1 ? -1 : _pos.Board[to] % 6);
-            if (victim >= 0) score = 10000 + Eval.Value[victim] * 10 - attacker;
+            if (victim >= 0)
+            {
+                score = 10000 + Eval.Value[victim] * 10 - attacker;
+                // Les captures que perden material van darrere de totes les jugades tranquil·les.
+                if (See.Loses(_pos, m)) score -= 40000;
+            }
             int promo = MoveGen.Promo(m);
             if (promo != 0) score += 9000 + Eval.Value[promo];
             else if (victim < 0 && ply >= 0 && ply < 128)

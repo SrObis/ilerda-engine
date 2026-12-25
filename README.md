@@ -4,7 +4,7 @@
 
 Motor d'escacs UCI escrit en C#, fet des de zero. Ilerda és el nom romà de Lleida.
 
-**Estat:** v0.16.0 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
+**Estat:** v0.16.3 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, ponder, SEE, poda de jugades tardanes (LMP), cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
 
 ## Què inclou
 
@@ -47,7 +47,7 @@ Per jugar-hi, afegeix l'executable (`src/Ilerda/bin/Release/net8.0/`) a Arena, E
 
 `.\tools\publicar.ps1` genera a `dist\` els executables de la versió actual per a **Windows x64** i **Linux x64** (autocontinguts, un sol fitxer, no cal tenir .NET) i un `.zip` de cada un amb la llicència. No es fa servir NativeAOT a propòsit: la xarxa NNUE usa `Vector<T>`, que amb JIT tria AVX2 (o el que tingui la CPU) en executar-se, i amb AOT quedaria fixada al mínim (SSE2). Cal una CPU x64 qualsevol; no hi ha instruccions específiques.
 
-Opcions UCI principals: `Hash` (64 MB per defecte, fins a 16.384 MB: més enllà el límit de mida dels arrays de .NET no deixaria fer la taula més gran), `Clear Hash` (botó: buida la taula de transposició i les taules d'història), `Threads` (1 per defecte, fins a 256), `MoveOverhead`, `SyzygyPath` (carpetes separades per `;` a Windows i `:` a Linux) i `EvalFile`. No hi ha `Ponder`.
+Opcions UCI principals: `Hash` (64 MB per defecte, fins a 16.384 MB: més enllà el límit de mida dels arrays de .NET no deixaria fer la taula més gran), `Clear Hash` (botó: buida la taula de transposició i les taules d'història), `Threads` (1 per defecte, fins a 256), `MoveOverhead`, `SyzygyPath` (carpetes separades per `;` a Windows i `:` a Linux) `EvalFile` i `Ponder`.
 
 ## Comparar versions
 
@@ -157,6 +157,15 @@ A la cerca, una posició sense enroc i amb el comptador de 50 jugades a 0 que é
 
 Com que les partides normals gairebé no arriben a aquests finals, es va mesurar amb un llibre de 1.386 finals guanyats (`tools/syzygy/finals-guanyats.epd`, de 3 a 6 peces, DTZ entre 10 i 100): 2.000 partides a 10+0,1 contra la 0.14.0, totes dues amb taules, **+108,7 ± 13,0 Elo** (+1000 =606 -394). Amb el bàndol guanyador la 0.14.1 converteix 1.000 de 1.000 i la 0.14.0 només 394 (606 taules, 260 per la regla dels 50). Mesura la conversió dels finals, no la força general. Sense `SyzygyPath`, la cerca és idèntica.
 
+## Ponder
+
+El motor declara l'opció UCI `Ponder` i accepta `go ponder` / `ponderhit`. Amb `ponder` activat a la interfície (a `lichess-bot`: `ponder: true` a la configuració del motor), després de cada jugada el motor continua cercant mentre l'rival pensa, sobre la jugada que n'espera (`bestmove X ponder Y`).
+
+- **Jugada prevista:** la que la taula de transposició té per a la posició després de la nostra jugada. Si no n'hi ha cap o no és legal, no s'envia `ponder`.
+- **`ponderhit`:** el temps de la jugada es compta des del `ponderhit`; la cerca ja feta no es perd. Si l'rival juga una altra cosa, la interfície envia `stop` i es reinicia la cerca.
+- **Cost:** durant el torn de l'rival s'usen els mateixos fils (`Threads`). Amb poca CPU lliure no convé activar-ho.
+- **Prova:** 400 partides a 5+0,05 contra la 0.16.0 (un fil, 4 simultànies): +120 =232 −48, +63 ± 22 Elo, sense derrotes per temps. A cutechess no mesura el guany real perquè els motors comparteixen CPU; cal comprovar-ho a Lichess.
+
 ## Multifil (Lazy SMP)
 
 L'opció `Threads` (1 a 256, 1 per defecte) activa els fils ajudants. Cada fil té els seus killers, *history* i tauler; només es comparteix la taula de transposició.
@@ -241,7 +250,9 @@ Contra Stockfish `UCI_Elo` 2600 (10+0,1, 200 partides) la 256 va fer 75,5 % dava
 - **La 512 perd:** és un 30 % més lenta (≈1,5 M de nodes/s contra ≈2,2 M) i, amb més temps, perd menys però continua perdent clarament. Tampoc es va veure cap guany que compensés la velocitat.
 - Canvis conservats: `DataGen` fa 2–4 jugades aleatòries després del llibre, i el notebook té la mida (`HIDDEN`) com a paràmetre i fa servir CUDA 13.0 (el de Kaggle actual).
 
-## SEE (provat i no adoptat)
+## SEE (adoptat a la 0.16.2)
+
+Des de la 0.16.2 s'usa (vegeu el [CHANGELOG](CHANGELOG.md)). El que segueix és la prova antiga amb la v0.8.0, que no es va adoptar.
 
 El *Static Exchange Evaluation* simula les recaptures a la casella d'una captura per saber si perd material. Es va provar com a v0.8.0 a la branca `feature/see` (opcions UCI `See` i `SeeMargin`), contra la v0.7.0 a 10+0,1:
 
@@ -266,7 +277,9 @@ La *continuation history* puntua una jugada tranquil·la segons la peça i la ca
 
 **Correcció:** el segon match havia de ser amb pes del 30 %, però `ContWeight` no estava declarada a la resposta `uci` i cutechess només envia les opcions que el motor anuncia. Els dos matches es van jugar, doncs, **amb pes complet**, i el pes reduït mai s'ha provat de debò. Amb pes complet no hi ha guany (a `bench 12` també cerca més nodes: 9,44 M contra 9,00 M) i costa un 12 % de velocitat i 2,3 MB per fil. Els matches es van aturar abans d'hora, quan ja era clar que no hi havia guany. No es fusiona. Queda per provar amb el pes reduït i com a senyal de LMR i de poda, que és on aporta més en altres motors.
 
-## LMP i *improving* (provat i no adoptat)
+## LMP i *improving* (prova de la v0.13.2)
+
+A la 0.16.3 s'ha adoptat una LMP més suau (profunditat ≤ 4); *improving* s'ha tornat a provar i segueix sense millorar. El que segueix és la prova antiga.
 
 La *late move pruning* (LMP) descarta les jugades tranquil·les tardanes a poca profunditat, i la bandera *improving* (l'avaluació estàtica és millor que la de fa 2 plies) fa la poda més agressiva quan la posició no millora i més suau quan sí. S'hi va provar com a v0.13.2 a la branca `feature/lmp-improving` (opcions UCI `LmpDepth` i `Improving`), contra la v0.13.1 a 5+0,05:
 
@@ -307,7 +320,7 @@ Cada part per separat perd uns 35 Elo, i juntes es sumen. Amb tot activat el mot
 - [x] Null move (v0.5: +74 ± 60 Elo contra la v0.4, SPRT sense conclusió en 100 partides però LOS 99 %)
 - [x] LMR (v0.6.1: +85 ± 59 Elo contra la v0.5.0, LOS 99,8 %; la primera versió, v0.6.0, només va fer +35 ± 58). Vegeu [Proves d'afinament](#proves-dafinament)
 - [x] Reverse futility i futility (v0.7.0: +74 ± 53 Elo contra la v0.6.1, LOS 99,7 %)
-- [ ] SEE (provat i no adoptat; vegeu [SEE](#see-provat-i-no-adoptat))
+- [x] SEE (v0.16.2; vegeu [SEE](#see-adoptat-a-la-0162))
 - [x] Comanda `datagen` per generar dades d'autojoc
 - [x] Proves automàtiques amb cutechess-cli i SPRT
 - [x] Avaluació NNUE entrenada amb dades d'autojoc (v0.10.0: +175 ± 49 Elo contra la 0.9.1; vegeu [NNUE](#nnue))
