@@ -1,5 +1,13 @@
 # Canvis
 
+## 0.16.3 — Poda de jugades tardanes (LMP)
+
+- A profunditat ≤ 4, fora de PV i d'escac, les jugades tranquil·les a partir de la `3 + profunditat²` es tracten com les fútils. És la variant suau que havia quedat pendent a la 0.13.2.
+- **Resultat** contra la 0.16.2 (10+0,1, xarxa de 512): +268 =1017 −213 en 1.498 partides, +12,8 ± 10 Elo (SPRT [0, 10] acceptat), sense derrotes per temps.
+- `bench 12` fa 5.839.193 nodes.
+- **Provat i no adoptat** contra aquesta versió (10+0,1): history de continuació a l'LMR (no millora), LMR a la línia principal (igualat), *improving* (−19 ± 18 Elo), tres correccions menors de la cerca (−3 ± 10) i una *null move* més profunda (+4,6 ± 6 en 4.000 partides, sense decisió).
+- **Limitació coneguda.** A 5+0 sense increment, en partides molt llargues (cap a la jugada 140) el motor pot quedar-se sense rellotge a Lichess.
+
 ## 0.16.2 — SEE a la quiescència i a l'ordenació
 
 - `See.cs`: *static exchange evaluation*. Les captures que perden material no es cerquen a la quiescència i a la cerca principal van darrere de les jugades tranquil·les.

@@ -487,6 +487,10 @@ public sealed class Searcher
             // La legalitat i l'escac es miren sense fer la jugada (excepte l'enroc), que és molt més barat.
             bool futile = quiet && legal >= 1 && !pv && !inCheck && depth <= 4 && alpha > -Mate + 100
                           && staticEval + _futMargin * depth <= alpha;
+            // Poda de jugades tardanes (LMP): a poca profunditat, les tranquil·les del final de la llista
+            // gairebé mai no són la millor. Es tracten com les fútils (les que donen escac es cerquen igual).
+            futile |= quiet && !pv && !inCheck && ply > 0 && depth <= 4 && best > -Mate + 100
+                      && legal >= 3 + depth * depth;
             if (futile && MoveGen.Flag(m) != MoveGen.FlagCastle)
             {
                 if (!_pos.QuietLegal(m)) continue;

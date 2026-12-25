@@ -4,7 +4,7 @@
 
 Motor d'escacs UCI escrit en C#, fet des de zero. Ilerda és el nom romà de Lleida.
 
-**Estat:** v0.16.2 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, ponder, SEE, cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
+**Estat:** v0.16.3 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, ponder, SEE, poda de jugades tardanes (LMP), cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
 
 ## Què inclou
 
@@ -277,7 +277,9 @@ La *continuation history* puntua una jugada tranquil·la segons la peça i la ca
 
 **Correcció:** el segon match havia de ser amb pes del 30 %, però `ContWeight` no estava declarada a la resposta `uci` i cutechess només envia les opcions que el motor anuncia. Els dos matches es van jugar, doncs, **amb pes complet**, i el pes reduït mai s'ha provat de debò. Amb pes complet no hi ha guany (a `bench 12` també cerca més nodes: 9,44 M contra 9,00 M) i costa un 12 % de velocitat i 2,3 MB per fil. Els matches es van aturar abans d'hora, quan ja era clar que no hi havia guany. No es fusiona. Queda per provar amb el pes reduït i com a senyal de LMR i de poda, que és on aporta més en altres motors.
 
-## LMP i *improving* (provat i no adoptat)
+## LMP i *improving* (prova de la v0.13.2)
+
+A la 0.16.3 s'ha adoptat una LMP més suau (profunditat ≤ 4); *improving* s'ha tornat a provar i segueix sense millorar. El que segueix és la prova antiga.
 
 La *late move pruning* (LMP) descarta les jugades tranquil·les tardanes a poca profunditat, i la bandera *improving* (l'avaluació estàtica és millor que la de fa 2 plies) fa la poda més agressiva quan la posició no millora i més suau quan sí. S'hi va provar com a v0.13.2 a la branca `feature/lmp-improving` (opcions UCI `LmpDepth` i `Improving`), contra la v0.13.1 a 5+0,05:
 
