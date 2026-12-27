@@ -3,7 +3,7 @@ namespace Ilerda;
 public static class Uci
 {
     public const string Name = "Ilerda";
-    public const string Version = "0.16.3";
+    public const string Version = "0.17.0";
     public const string Author = "Jordi Obis";
 
     static readonly object OutLock = new();
@@ -52,7 +52,7 @@ public static class Uci
         pos.SetFen(Position.StartFen);
         var searcher = new Searcher();
         Thread? worker = null;
-        long moveOverhead = 20;
+        long moveOverhead = 20, moveLag = 0;
         int tm = 1, tmDiv = 50, tmHard = 500;
 
         void StopSearch()
@@ -79,20 +79,66 @@ public static class Uci
                     Send("option name Clear Hash type button");
                     Send("option name Threads type spin default 1 min 1 max 256");
                     Send("option name MoveOverhead type spin default 20 min 0 max 5000");
+                    Send("option name MoveLag type spin default 0 min 0 max 1000");
                     Send("option name Ponder type check default false");
-                    Send("option name LmrDiv type spin default 225 min 50 max 1000");
+                    Send("option name LmrDiv type spin default 222 min 50 max 1000");
                     Send("option name LmrStart type spin default 5 min 2 max 20");
                     Send("option name LmrHist type spin default 2500 min 100 max 100000");
-                    Send("option name RfpMargin type spin default 90 min 0 max 1000");
+                    Send("option name RfpMargin type spin default 82 min 0 max 1000");
                     Send("option name FutMargin type spin default 110 min 0 max 1000");
                     Send("option name Tm type spin default 1 min 0 max 1");
                     Send("option name TmDiv type spin default 50 min 5 max 100");
                     Send("option name TmHard type spin default 500 min 100 max 1000");
                     Send("option name IirDepth type spin default 4 min 2 max 1000");
-                    Send("option name SingDepth type spin default 8 min 2 max 1000");
+                    Send("option name SingDepth type spin default 7 min 2 max 1000");
                     Send("option name SingMargin type spin default 32 min 0 max 512");
-                    Send("option name CorrWeight type spin default 100 min 0 max 300");
+                    Send("option name CorrWeight type spin default 50 min 0 max 300");
                     Send("option name SoftTime type spin default 100 min 10 max 100");
+                    Send("option name CapHist type spin default 0 min 0 max 1");
+                    Send("option name ContHist type spin default 1 min 0 max 1");
+                    Send("option name LmrCut type spin default 1 min 0 max 5");
+                    Send("option name LmrCap type spin default 0 min 0 max 1");
+                    Send("option name SeeQuiet type spin default 12 min 0 max 200");
+                    Send("option name SeeCap type spin default 80 min 0 max 1000");
+                    Send("option name HistPrune type spin default 1000 min 0 max 20000");
+                    Send("option name FutLmr type spin default 0 min 0 max 1");
+                    Send("option name QsFut type spin default 0 min 0 max 2000");
+                    Send("option name QsCorr type spin default 1 min 0 max 1");
+                    Send("option name ProbCut type spin default 200 min 0 max 1000");
+                    Send("option name NullDeep type spin default 1 min 0 max 4");
+                    Send("option name MatScale type spin default 0 min 0 max 100");
+                    Send("option name EvalScale type spin default 100 min 10 max 400");
+                    Send("option name RfpSoft type spin default 0 min 0 max 1");
+                    Send("option name TtFail type spin default 1 min 0 max 1");
+                    Send("option name CheckExt type spin default 0 min 0 max 1");
+                    Send("option name HistBonus type spin default 160 min 0 max 1000");
+                    Send("option name CorrNp type spin default 50 min 0 max 200");
+                    Send("option name PrunePawns type spin default 1 min 0 max 1");
+                    Send("option name Threat type spin default 0 min 0 max 5000");
+                    Send("option name ChkOrd type spin default 0 min 0 max 7000");
+                    Send("option name TtHist type spin default 0 min 0 max 1");
+                    Send("option name PcSee type spin default 0 min 0 max 1");
+                    Send("option name LmpDepth type spin default 4 min 0 max 20");
+                    Send("option name EvalHist type spin default 0 min 0 max 1");
+                    Send("option name QsEvas type spin default 0 min 0 max 1");
+                    Send("option name QsSoft type spin default 1 min 0 max 1");
+                    Send("option name TtEval type spin default 1 min 0 max 1");
+                    Send("option name Improving type spin default 1 min 0 max 1");
+                    Send("option name Fifty type spin default 0 min 0 max 1");
+                    Send("option name Razor type spin default 300 min 0 max 2000");
+                    Send("option name Deeper type spin default 0 min 0 max 1");
+                    Send("option name CutCnt type spin default 0 min 0 max 1");
+                    Send("option name TtCap type spin default 0 min 0 max 1");
+                    Send("option name Prior type spin default 0 min 0 max 1");
+                    Send("option name NmpCut type spin default 1 min 0 max 1");
+                    Send("option name NodeTm type spin default 0 min 0 max 300");
+                    Send("option name ContCorr type spin default 0 min 0 max 200");
+                    Send("option name LmrAll type spin default 0 min 0 max 1");
+                    Send("option name IirCut type spin default 0 min 0 max 1");
+                    Send("option name SingExt type spin default 1 min 0 max 1");
+                    Send("option name ContLmr type spin default 0 min 0 max 1");
+                    Send("option name RfpDepth type spin default 6 min 0 max 20");
+                    Send("option name AspDelta type spin default 22 min 0 max 200");
                     Send("option name EvalFile type string default <empty>");
                     Send("option name SyzygyPath type string default <empty>");
                     Send("option name SyzygyProbeDepth type spin default 1 min 1 max 100");
@@ -138,6 +184,7 @@ public static class Uci
                         if (t[2].Equals("Hash", StringComparison.OrdinalIgnoreCase)) searcher.SetHash(Math.Clamp(ov, 1, 16384));
                         else if (t[2].Equals("Threads", StringComparison.OrdinalIgnoreCase)) searcher.SetThreads(ov);
                         else if (t[2].Equals("MoveOverhead", StringComparison.OrdinalIgnoreCase)) moveOverhead = Math.Clamp(ov, 0, 5000);
+                        else if (t[2].Equals("MoveLag", StringComparison.OrdinalIgnoreCase)) moveLag = Math.Clamp(ov, 0, 1000);
                         else if (t[2].Equals("Tm", StringComparison.OrdinalIgnoreCase)) tm = Math.Clamp(ov, 0, 1);
                         else if (t[2].Equals("TmDiv", StringComparison.OrdinalIgnoreCase)) tmDiv = Math.Clamp(ov, 5, 100);
                         else if (t[2].Equals("TmHard", StringComparison.OrdinalIgnoreCase)) tmHard = Math.Clamp(ov, 100, 1000);
@@ -162,7 +209,7 @@ public static class Uci
 
                 case "go":
                     StopSearch();
-                    StartSearch(pos.Clone(), t, searcher, moveOverhead, tm, tmDiv, tmHard, out worker);
+                    StartSearch(pos.Clone(), t, searcher, moveOverhead, moveLag, tm, tmDiv, tmHard, out worker);
                     break;
 
                 case "ponderhit":
@@ -283,7 +330,7 @@ public static class Uci
     static long ArgLong(string[] t, ref int i) =>
         i + 1 < t.Length && long.TryParse(t[i + 1], out long v) ? (i++, v).Item2 : 0;
 
-    static void StartSearch(Position pos, string[] t, Searcher searcher, long moveOverhead, int tm, int tmDiv, int tmHard, out Thread worker)
+    static void StartSearch(Position pos, string[] t, Searcher searcher, long moveOverhead, long moveLag, int tm, int tmDiv, int tmHard, out Thread worker)
     {
         long wtime = 0, btime = 0, winc = 0, binc = 0, movetime = 0;
         int movestogo = 0, depth = 64;
@@ -311,6 +358,9 @@ public static class Uci
         {
             long remaining = Math.Max(0, (pos.Side == 0 ? wtime : btime) - moveOverhead);
             long inc = pos.Side == 0 ? winc : binc;
+            // El retard de la xarxa es paga a cada jugada: es reserva el de les que falten (unes 40), sense baixar mai de la desena part del rellotge.
+            if (moveLag > 0)
+                remaining = Math.Max(remaining / 10, remaining - moveLag * (movestogo > 0 ? Math.Min(movestogo, 40) : 40));
             if (tm == 0)
             {
                 // Gestió antiga (fins a la 0.13.1): un sol límit, que s'esgota gairebé sempre.

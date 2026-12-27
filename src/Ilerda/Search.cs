@@ -8,6 +8,57 @@ namespace Ilerda;
 /// </summary>
 public sealed class Searcher
 {
+    /// <summary>Interruptors i marges de la cerca, amb els valors adoptats a la 0.17.0. Els que valen 0 són idees provades i no adoptades (experimentals, apagades). Els comparteixen tots els fils.</summary>
+    sealed class Tune
+    {
+        public int CapHist;       // 1: history de captures a l'ordenació
+        public int ContHist = 1; // 1: history de continuació (jugada anterior i la d'abans) a l'ordenació
+        public int LmrCut = 1; // reducció extra als nodes on s'espera un tall
+        public int LmrCap;        // 1: es redueixen també les captures
+        public int SeeQuiet = 12; // poda de tranquil·les que deixen material: SEE < -SeeQuiet * profunditat reduïda^2
+        public int SeeCap = 80; // poda de captures perdedores: SEE < -SeeCap * profunditat
+        public int HistPrune = 1000; // poda de tranquil·les amb mal history: history < -HistPrune * profunditat
+        public int FutLmr;        // 1: futility amb la profunditat reduïda, també a més de 4 nivells
+        public int QsFut;         // marge de futility a la quiescència
+        public int QsCorr = 1; // 1: la quiescència fa servir l'avaluació corregida
+        public int ProbCut = 200; // marge de ProbCut
+        public int NullDeep = 1; // 1 o més: jugada nul·la amb més reducció (2 + NullDeep + profunditat / 3...)
+        public int EvalScale = 100; // percentatge de l'avaluació de la xarxa (per provar xarxes entrenades amb una altra escala)
+        public int MatScale;      // l'avaluació s'escala segons les peces que queden (25: de −16 % sense peces a +9 % amb totes)
+        public int RfpSoft;       // 1: la poda per avaluació torna el punt mig entre l'avaluació i beta
+        public int TtFail = 1; // 1: no es desa cap millor jugada quan cap no supera alfa
+        public int PrunePawns = 1; // 1: les podes del bucle també es fan als finals de peons (0 = no, per por de zugzwang)
+        public int CheckExt = 0; // 1: s'allarga cada escac; 0: només a l'horitzó
+        public int HistBonus = 160; // bonus de history lineal: min(HistBonus * profunditat - HistBonus / 2, 1500); 0 = profunditat^2
+        public int IirCut;        // 1: la reducció sense jugada de taula només als nodes PV i als de tall
+        public int SingExt = 1; // 1: extensió doble si la jugada és molt singular, i negativa si no ho és i s'espera un tall
+        public int ContLmr;       // 1: la reducció també mira el history de continuació
+        public int RfpDepth = 6; // profunditat màxima de reverse futility
+        public int AspDelta = 22; // mitja amplada inicial de la finestra d'aspiració
+        public int CorrNp = 50; // % de la correcció per les peces de cada bàndol (0 = només la dels peons)
+        public int QsEvas;        // 1: en escac, la quiescència mira totes les fugides i no pot "passar"
+        public int QsSoft = 1; // 1: la quiescència torna la puntuació trobada, no el límit de la finestra
+        public int TtEval = 1; // 1: la puntuació de la taula afina l'avaluació estàtica quan la cota és coherent
+        public int Improving = 1; // 1: es poda i es redueix més si l'avaluació no millora respecte de dos plies enrere
+        public int Fifty;         // 1: l'avaluació s'acosta a 0 a mesura que avança el comptador dels 50 moviments
+        public int Razor = 300; // marge de razoring: Razor * (1 + profunditat^2)
+        public int PcSee;         // 1: ProbCut només prova captures que poden guanyar prou material per arribar al llindar
+        public int LmpDepth = 4; // profunditat màxima de la poda de jugades tardanes
+        public int EvalHist;      // 1: el canvi d'avaluació que provoca una jugada tranquil·la n'ajusta el history
+        public int Threat;        // ordenació: punts per treure una peça atacada per una de menys valor (i en contra per posar-l'hi)
+        public int ChkOrd;        // ordenació: punts per a les tranquil·les que fan escac directe sense perdre material
+        public int TtHist;        // 1: si la taula talla amb una jugada tranquil·la, aquesta puja al history
+        public int Deeper;        // 1: després de LMR, la cerca completa s'allarga o s'escurça segons la puntuació
+        public int CutCnt;        // 1: es redueix més si els nodes fills acostumen a tallar
+        public int TtCap;         // 1: es redueixen més les tranquil·les si la jugada de la taula és una captura
+        public int Prior;         // 1: bonus per a la jugada del rival que deixa una posició on res no supera alfa
+        public int NmpCut = 1; // 1: jugada nul·la només als nodes on s'espera un tall
+        public int NodeTm;        // temps segons l'esforç: % del temps òptim, multiplicat per (1,5 - fracció de nodes de la millor jugada); 0 = no
+        public int ContCorr;      // % de la correcció segons les dues últimes jugades (0 = no)
+        public int LmrAll;        // 1: també es redueixen (un nivell menys) les killers, els escacs i les fugides
+    }
+    readonly Tune T;
+
     const int Inf = 32000;
     const int Mate = 30000;
 
@@ -38,6 +89,7 @@ public sealed class Searcher
         _tt = tt;
         _id = id;
         _master = master ?? this;
+        T = master?.T ?? new Tune();
     }
 
     // Ordenació de jugades tranquil·les: killers (2 per ply) i history [bàndol, des de, a].
@@ -45,14 +97,29 @@ public sealed class Searcher
     readonly int[] _history = new int[2 * 64 * 64]; // [(bàndol * 64 + des de) * 64 + a]
     const int HistoryMax = 6000;
 
-    // Reducció LMR segons profunditat i número de jugada: 0,75 + ln(d) * ln(m) / 2,25.
-    int[] _lmr = BuildLmrTable(2.25); // [profunditat * 64 + jugada]
+    // History de captures: [(peça que captura, amb color) * 64 + a] * 6 + peça capturada. Desempata entre
+    // captures de valor semblant: les que solen tallar es proven abans.
+    readonly int[] _capHist = new int[12 * 64 * 6];
+
+    // History de continuació: [(peça * 64 + a) de la jugada anterior] * 768 + (peça * 64 + a) de la jugada. La mateixa taula
+    // serveix per a la jugada del rival (un ply enrere) i per a la nostra d'abans (dos plies enrere).
+    short[] _cont = Array.Empty<short>();
+    readonly int[] _line = new int[130]; // (peça * 64 + a) de la jugada feta a cada ply de la línia actual, o -1 (jugada nul·la)
+    const int MaxPly = 126;
+    // Valor mitjà de cada peça en l'escala de la xarxa (mesurat traient peces de posicions igualades): un peó són uns 200.
+    static readonly int[] NetValue = { 200, 680, 720, 950, 1500, 0 };
+    readonly int[] _lineHist = new int[130]; // índex de _history de la jugada feta a cada ply, o -1 si no és tranquil·la
+    readonly int[] _evals = new int[130];    // avaluació estàtica a cada ply (-Inf en escac)
+    readonly int[] _cutCnt = new int[132];   // talls recents als nodes de cada ply
+
+    // Reducció LMR segons profunditat i número de jugada: 0,75 + ln(d) * ln(m) / 2,22.
+    int[] _lmr = BuildLmrTable(2.22); // [profunditat * 64 + jugada]
     int _lmrStart = 5;   // primera jugada (comptant des d'1) que es pot reduir
     int _lmrHist = 2500; // cada tants punts de history, la reducció baixa 1
 
-    int _rfpMargin = 90;  // marge de reverse futility per nivell de profunditat (1000 = pràcticament desactivada)
+    int _rfpMargin = 82;  // marge de reverse futility per nivell de profunditat (1000 = pràcticament desactivada)
     int _futMargin = 110; // marge de futility per nivell de profunditat
-    int _singDepth = 8;   // profunditat mínima de l'extensió singular (1000 = desactivada)
+    int _singDepth = 7;   // profunditat mínima de l'extensió singular (1000 = desactivada)
     int _singMargin = 32; // marge de la cerca singular, en 1/16 de cp per nivell de profunditat
     readonly int[] _excl = new int[128]; // jugada exclosa a cada ply (cerca de verificació singular)
     int _iirDepth = 4;    // profunditat mínima de la reducció iterativa interna (1000 = desactivada)
@@ -61,11 +128,14 @@ public sealed class Searcher
     // Així la cerca compensa els errors sistemàtics de la xarxa en posicions que s'assemblen.
     const int CorrGrain = 256, CorrSize = 16384, CorrLimit = 100;
     readonly int[] _corr = new int[2 * CorrSize]; // [bàndol * CorrSize + índex]
+    readonly int[] _corrNp = new int[4 * CorrSize]; // [(color de les peces * 2 + bàndol) * CorrSize + índex]
+    readonly int[] _corrCont = new int[768 * 768]; // [(peça * 64 + a) de fa dos plies * 768 + el de la jugada del rival]
+    readonly long[] _rootNodes = new long[64 * 64]; // nodes gastats en cada jugada de l'arrel [des de * 64 + a]
     int _tbProbeDepth = 1;  // profunditat mínima per sondejar les taules Syzygy
     bool _tbRoot = true;    // filtrar les jugades de l'arrel amb les taules (DTZ)
     int _tbProbeLimit = 7;  // nombre màxim de peces per sondejar
     const int TbWin = 20000; // puntuació de victòria per taules (per sota dels mats: Mate - 100)
-    int _corrWeight = 100; // % de la correcció que s'aplica (0 = desactivada)
+    int _corrWeight = 50; // % de la correcció que s'aplica (0 = desactivada)
     int _softTime = 100;  // % del límit de temps passat el qual no s'inicia una iteració nova (100 = només el límit dur)
 
     // Gestió del temps: multiplicador del temps òptim segons quantes iteracions seguides
@@ -99,6 +169,51 @@ public sealed class Searcher
             case "syzygyprobelimit": _tbProbeLimit = Math.Clamp(value, 0, 7); return true;
             case "corrweight": _corrWeight = Math.Clamp(value, 0, 300); return true;
             case "softtime": _softTime = Math.Clamp(value, 10, 100); return true;
+            case "caphist": T.CapHist = value; return true;
+            case "conthist": T.ContHist = value; return true;
+            case "lmrcut": T.LmrCut = value; return true;
+            case "lmrcap": T.LmrCap = value; return true;
+            case "seequiet": T.SeeQuiet = value; return true;
+            case "seecap": T.SeeCap = value; return true;
+            case "histprune": T.HistPrune = value; return true;
+            case "futlmr": T.FutLmr = value; return true;
+            case "qsfut": T.QsFut = value; return true;
+            case "qscorr": T.QsCorr = value; return true;
+            case "probcut": T.ProbCut = value; return true;
+            case "nulldeep": T.NullDeep = value; return true;
+            case "matscale": T.MatScale = value; return true;
+            case "evalscale": T.EvalScale = value; return true;
+            case "rfpsoft": T.RfpSoft = value; return true;
+            case "ttfail": T.TtFail = value; return true;
+            case "checkext": T.CheckExt = value; return true;
+            case "histbonus": T.HistBonus = value; return true;
+            case "prunepawns": T.PrunePawns = value; return true;
+            case "threat": T.Threat = value; return true;
+            case "chkord": T.ChkOrd = value; return true;
+            case "tthist": T.TtHist = value; return true;
+            case "pcsee": T.PcSee = value; return true;
+            case "lmpdepth": T.LmpDepth = value; return true;
+            case "evalhist": T.EvalHist = value; return true;
+            case "qsevas": T.QsEvas = value; return true;
+            case "qssoft": T.QsSoft = value; return true;
+            case "tteval": T.TtEval = value; return true;
+            case "improving": T.Improving = value; return true;
+            case "fifty": T.Fifty = value; return true;
+            case "razor": T.Razor = value; return true;
+            case "deeper": T.Deeper = value; return true;
+            case "cutcnt": T.CutCnt = value; return true;
+            case "ttcap": T.TtCap = value; return true;
+            case "prior": T.Prior = value; return true;
+            case "nmpcut": T.NmpCut = value; return true;
+            case "nodetm": T.NodeTm = value; return true;
+            case "contcorr": T.ContCorr = value; return true;
+            case "lmrall": T.LmrAll = value; return true;
+            case "corrnp": T.CorrNp = value; return true;
+            case "iircut": T.IirCut = value; return true;
+            case "singext": T.SingExt = value; return true;
+            case "contlmr": T.ContLmr = value; return true;
+            case "rfpdepth": T.RfpDepth = value; return true;
+            case "aspdelta": T.AspDelta = Math.Clamp(value, 5, 200); return true;
             default: return false;
         }
     }
@@ -170,8 +285,12 @@ public sealed class Searcher
     {
         _tt.Clear();
         Array.Clear(_history);
+        Array.Clear(_capHist);
+        Array.Clear(_cont);
         Array.Clear(_corr);
-        foreach (var h in _helpers) { Array.Clear(h._history); Array.Clear(h._corr); }
+        Array.Clear(_corrNp);
+        Array.Clear(_corrCont);
+        foreach (var h in _helpers) { Array.Clear(h._history); Array.Clear(h._capHist); Array.Clear(h._cont); Array.Clear(h._corr); Array.Clear(h._corrNp); Array.Clear(h._corrCont); }
     }
 
     /// <summary>Nodes de tots els fils (per a la informació; el límit de nodes compta només el fil principal).</summary>
@@ -197,9 +316,51 @@ public sealed class Searcher
             _killers[ply * 2 + 0] = m;
         }
         // Bonus per a la jugada que talla i malus per a les tranquil·les provades abans que no han tallat.
-        int bonus = Math.Min(depth * depth, 1500);
+        int bonus = Bonus(depth);
         BumpHistory(m, bonus);
         foreach (int q in tried) BumpHistory(q, -bonus);
+        if (T.ContHist == 0) return;
+        for (int back = 1; back <= 2; back++)
+        {
+            int c = ply >= back ? _line[ply - back] : -1;
+            if (c < 0) continue;
+            var row = _cont.AsSpan(c * 768, 768);
+            BumpCont(row, m, bonus);
+            foreach (int q in tried) BumpCont(row, q, -bonus);
+        }
+    }
+
+    int Bonus(int depth) => T.HistBonus > 0 ? Math.Min(T.HistBonus * depth - T.HistBonus / 2, 1500) : Math.Min(depth * depth, 1500);
+
+    int PieceTo(int m) => _pos.Board[MoveGen.From(m)] * 64 + MoveGen.To(m);
+
+    void BumpCont(Span<short> row, int m, int bonus)
+    {
+        ref short h = ref row[PieceTo(m)];
+        h = (short)(h + bonus - h * Math.Abs(bonus) / HistoryMax);
+    }
+
+    // Suma de les dues files de continuació per a la jugada (0 si no n'hi ha): entre -12000 i 12000.
+    int ContScore(int m, int ply)
+    {
+        int pt = PieceTo(m), sum = 0;
+        if (ply >= 1 && _line[ply - 1] >= 0) sum += _cont[_line[ply - 1] * 768 + pt];
+        if (ply >= 2 && _line[ply - 2] >= 0) sum += _cont[_line[ply - 2] * 768 + pt];
+        return sum;
+    }
+
+    // Índex a la taula de history de captures, o -1 si la jugada no captura res.
+    int CaptureIndex(int m)
+    {
+        int to = MoveGen.To(m);
+        int victim = MoveGen.Flag(m) == MoveGen.FlagEp ? Pc.Pawn : (_pos.Board[to] == -1 ? -1 : _pos.Board[to] % 6);
+        return victim < 0 ? -1 : (_pos.Board[MoveGen.From(m)] * 64 + to) * 6 + victim;
+    }
+
+    void BumpCapture(int idx, int bonus)
+    {
+        ref int h = ref _capHist[idx];
+        h += bonus - h * Math.Abs(bonus) / HistoryMax;
     }
 
     bool IsQuiet(int m) =>
@@ -273,8 +434,10 @@ public sealed class Searcher
         _nodes = 0;
         _stopped = false;
         Array.Clear(_killers);
+        Array.Clear(_rootNodes);
         // La history es conserva entre jugades però s'envelleix perquè no domini la cerca nova.
         for (int i = 0; i < _history.Length; i++) _history[i] /= 2;
+        if (T.ContHist != 0 && _cont.Length == 0) _cont = new short[768 * 768];
 
         int stable = 0, prevBest = 0, prevScore = 0;
         for (int depth = 1; depth <= maxDepth; depth++)
@@ -289,7 +452,7 @@ public sealed class Searcher
                 score = Negamax(depth, -Inf, Inf, 0);
             else
             {
-                int delta = 20, a = Math.Max(-Inf, LastScore - delta), b = Math.Min(Inf, LastScore + delta);
+                int delta = T.AspDelta, a = Math.Max(-Inf, LastScore - delta), b = Math.Min(Inf, LastScore + delta);
                 while (true)
                 {
                     score = Negamax(depth, a, b, 0);
@@ -329,6 +492,13 @@ public sealed class Searcher
             stable = depth > 1 && BestMove == prevBest ? stable + 1 : 0;
             double scale = StabilityScale[Math.Min(stable, StabilityScale.Length - 1)];
             if (depth > 1 && score < prevScore) scale *= 1.0 + Math.Min(prevScore - score, 100) / 200.0;
+            // Temps segons l'esforç: si gairebé tots els nodes són per a la millor jugada, no hi ha dubte i s'acaba abans.
+            if (T.NodeTm > 0 && depth >= 8)
+            {
+                long all = 0;
+                foreach (long x in _rootNodes) all += x;
+                if (all > 0) scale *= (1.5 - (double)_rootNodes[MoveGen.From(BestMove) * 64 + MoveGen.To(BestMove)] / all) * T.NodeTm / 100;
+            }
             prevBest = BestMove;
             prevScore = score;
             long soft = Volatile.Read(ref _softMs);
@@ -361,7 +531,7 @@ public sealed class Searcher
 
     // SkipLocalsInit: les llistes de jugades (stackalloc) s'escriuen abans de llegir-les; no cal posar-les a zero a cada node.
     [System.Runtime.CompilerServices.SkipLocalsInit]
-    int Negamax(int depth, int alpha, int beta, int ply, bool allowNull = true)
+    int Negamax(int depth, int alpha, int beta, int ply, bool allowNull = true, bool cut = false)
     {
         if (CheckStop()) return 0;
         _nodes++;
@@ -378,8 +548,13 @@ public sealed class Searcher
         }
 
         bool inCheck = _pos.InCheck();
-        if (inCheck && ply < 60) depth++;
+        if (inCheck)
+        {
+            if (T.CheckExt != 0) { if (ply < 60) depth++; }
+            else if (depth <= 0) depth = 1; // sense extensió, l'escac de l'horitzó es resol amb totes les fugides
+        }
         if (depth <= 0) return Quiesce(alpha, beta, ply);
+        if (ply >= MaxPly) return inCheck ? 0 : Eval.Evaluate(_pos);
 
         ulong key = _pos.Key;
         int alpha0 = alpha;
@@ -398,6 +573,7 @@ public sealed class Searcher
             ttHit = true; ttScore = ts; ttDepth = td; ttBound = tb;
             if (ply > 0 && td >= depth && excl == 0)
             {
+                if (T.TtHist != 0 && ts >= beta && tb != Bound.Upper && tm != 0 && IsQuiet(tm)) BumpHistory(tm, Bonus(depth));
                 if (tb == Bound.Exact) return ts;
                 if (tb == Bound.Lower && ts >= beta) return ts;
                 if (tb == Bound.Upper && ts <= alpha) return ts;
@@ -406,33 +582,80 @@ public sealed class Searcher
 
         // Reducció iterativa interna: sense jugada de la taula la posició no s'ha explorat mai a fons,
         // i l'ordenació serà dolenta; es cerca un nivell menys (la propera iteració ja trobarà la jugada).
-        if (depth >= _iirDepth && ttMove == 0) depth--;
-
         bool pv = beta - alpha > 1;
+        if (depth >= _iirDepth && ttMove == 0 && (T.IirCut == 0 || pv || cut)) depth--;
         int rawEval = inCheck ? -Inf : ttEval != TranspositionTable.NoEval ? ttEval : Eval.Evaluate(_pos);
         int corrIdx = CorrIndex();
         int staticEval = rawEval;
+        if (!inCheck) staticEval = Adjust(rawEval);
         if (!inCheck && _corrWeight > 0)
-            staticEval = Math.Clamp(rawEval + _corr[_pos.Side * CorrSize + corrIdx] * _corrWeight / (100 * CorrGrain), -Mate + 100, Mate - 100);
+            staticEval = Math.Clamp(staticEval + Correction(corrIdx), -Mate + 100, Mate - 100);
+        int contIdx = T.ContCorr > 0 && ply >= 2 && _line[ply - 1] >= 0 && _line[ply - 2] >= 0 ? _line[ply - 2] * 768 + _line[ply - 1] : -1;
+        if (!inCheck && contIdx >= 0)
+            staticEval = Math.Clamp(staticEval + _corrCont[contIdx] * T.ContCorr / (100 * CorrGrain), -Mate + 100, Mate - 100);
+        _evals[ply] = inCheck ? -Inf : staticEval;
+        _cutCnt[ply + 2] = 0;
+        // L'avaluació millora si és més alta que la del mateix bàndol dos plies enrere (o quatre, si aleshores hi havia escac).
+        int prevEval = ply >= 2 && _evals[ply - 2] != -Inf ? _evals[ply - 2] : ply >= 4 ? _evals[ply - 4] : -Inf;
+        bool improving = !inCheck && staticEval > prevEval;
+        // La jugada tranquil·la del rival que li ha millorat l'avaluació puja al history; la que l'hi ha empitjorat, baixa.
+        if (T.EvalHist != 0 && !inCheck && excl == 0 && ply >= 1 && _lineHist[ply - 1] >= 0 && _evals[ply - 1] != -Inf)
+        {
+            int gain = Math.Clamp(-2 * (_evals[ply - 1] + staticEval), -300, 300);
+            ref int gh = ref _history[_lineHist[ply - 1]];
+            gh += gain - gh * Math.Abs(gain) / HistoryMax;
+        }
+        // Avaluació per a les podes del node: si la taula en sap una cota millor, es fa servir la seva puntuació.
+        int eval = staticEval;
+        if (T.TtEval != 0 && ttHit && !inCheck && Math.Abs(ttScore) < Mate - 1000
+            && (ttBound == Bound.Exact || ttBound == (ttScore > staticEval ? Bound.Lower : Bound.Upper)))
+            eval = ttScore;
 
         // Reverse futility: si l'avaluació estàtica supera beta amb un bon marge a poca profunditat,
         // la posició és tan bona que es talla sense cercar. No en PV, escac ni quan busquem mats.
-        if (!pv && !inCheck && ply > 0 && depth <= 6 && beta < Mate - 100 && beta > -Mate + 100
-            && staticEval - _rfpMargin * depth >= beta)
-            return staticEval;
+        if (!pv && !inCheck && ply > 0 && depth <= T.RfpDepth && beta < Mate - 100 && beta > -Mate + 100
+            && eval - _rfpMargin * (T.Improving != 0 && improving ? depth - 1 : depth) >= beta)
+            return T.RfpSoft != 0 ? (eval + beta) / 2 : eval;
+
+        // Razoring: si l'avaluació és molt per sota d'alfa a poca profunditat, només una captura la pot salvar.
+        if (T.Razor > 0 && !pv && !inCheck && ply > 0 && excl == 0 && depth <= 4 && Math.Abs(alpha) < Mate - 1000
+            && eval + T.Razor * (1 + depth * depth) <= alpha)
+        {
+            int rs = Quiesce(alpha, beta, ply);
+            if (_stopped) return 0;
+            if (rs <= alpha) return rs;
+        }
 
         // Null move: si passant el torn la posició encara supera beta, és molt probable que
         // qualsevol jugada real també ho faci, i es poda. No en escac, ni sense peces
         // (zugzwang), ni dues vegades seguides, ni quan busquem mats.
         if (allowNull && !inCheck && ply > 0 && depth >= 3 && beta < Mate - 100
-            && _pos.HasNonPawnMaterial(_pos.Side) && staticEval >= beta)
+            && _pos.HasNonPawnMaterial(_pos.Side) && eval >= beta && (T.NmpCut == 0 || cut))
         {
-            int r = 2 + depth / 6;
+            int r = T.NullDeep != 0 ? 2 + T.NullDeep + depth / 3 + Math.Min((eval - beta) / 200, 3) : 2 + depth / 6;
+            _line[ply] = -1;
+            _lineHist[ply] = -1;
             _pos.MakeNullMove();
+            _tt.Prefetch(_pos.Key);
             int ns = -Negamax(depth - 1 - r, -beta, -beta + 1, ply + 1, false);
             _pos.UnmakeNullMove();
             if (_stopped) return 0;
-            if (ns >= beta) return ns >= Mate - 100 ? beta : ns;
+            if (ns >= beta) return ns >= TbWin - 1000 ? beta : ns; // ni mats ni victòries per taules sense demostrar
+        }
+
+        // ProbCut: si una captura ja supera beta amb un marge ampli en una cerca molt reduïda, la cerca
+        // completa gairebé segur que també superarà beta, i es poda.
+        int pcBeta = beta + T.ProbCut;
+        if (T.ProbCut > 0 && !pv && !inCheck && ply > 0 && excl == 0 && depth >= 5 && Math.Abs(beta) < Mate - 1000
+            && !(ttHit && ttDepth >= depth - 3 && ttScore < pcBeta))
+        {
+            int ps = ProbCutSearch(depth, pcBeta, ply, ttMove, cut, T.PcSee != 0 ? (pcBeta - staticEval) / 2 : 0, out int pm);
+            if (_stopped) return 0;
+            if (pm != 0)
+            {
+                _tt.Store(key, pm, ps, Math.Clamp(rawEval, -Mate, Mate), depth - 3, Bound.Lower);
+                return ps;
+            }
         }
 
         // La jugada de la taula es prova abans de generar les altres: si talla (el cas més freqüent), el node
@@ -443,8 +666,12 @@ public sealed class Searcher
         bool generated = false;
         int ttFull = ttMove != 0 ? MoveGen.PseudoLegal(_pos, ttMove) : 0;
 
+        bool ttCap = ttFull != 0 && !IsQuiet(ttFull);
+
         int legal = 0, best = -Inf, bestMove = 0, triedCount = 0;
         Span<int> tried = stackalloc int[64];
+        Span<int> triedCap = stackalloc int[32]; // índexs de history de les captures provades sense tall
+        int capCount = 0;
         for (int i = 0; ; i++)
         {
             int m;
@@ -461,10 +688,22 @@ public sealed class Searcher
                 if (i >= n) break;
                 PickBest(moves, scores, i, n);
                 m = moves[i];
+                // Les captures que perden material van darrere de totes les tranquil·les. El SEE es mira quan toca provar
+                // la captura, no abans: els nodes que tallen aviat s'estalvien el de totes les altres.
+                while (scores[i] > 8500 && scores[i] < 1_000_000 && See.Loses(_pos, m))
+                {
+                    scores[i] -= 40000;
+                    PickBest(moves, scores, i, n);
+                    m = moves[i];
+                }
             }
             if (m == excl) continue;
             if (ply == 0 && _master._rootAllowed != null && Array.IndexOf(_master._rootAllowed, m) < 0) continue;
             bool quiet = IsQuiet(m); // abans de fer la jugada
+            int capIdx = T.CapHist != 0 ? CaptureIndex(m) : -1;
+            // Captura que perd material (ScoreMoves la posa al final de tot, per sota de -20000).
+            bool losing = generated && !quiet && scores[i] < -20000;
+            int cont = quiet && T.ContHist != 0 && (T.HistPrune > 0 || T.ContLmr != 0) ? ContScore(m, ply) : 0;
             int hist = _history[(_pos.Side * 64 + MoveGen.From(m)) * 64 + MoveGen.To(m)];
             // Extensió singular: si la jugada de la taula és molt millor que totes les altres (la cerca a
             // profunditat reduïda sense ella queda per sota d'un llindar), s'allarga un nivell. Si fins i tot
@@ -475,11 +714,13 @@ public sealed class Searcher
             {
                 int sBeta = ttScore - depth * _singMargin / 16;
                 _excl[ply] = m;
-                int ss = Negamax((depth - 1) / 2, sBeta - 1, sBeta, ply, false);
+                int ss = Negamax((depth - 1) / 2, sBeta - 1, sBeta, ply, false, cut);
                 _excl[ply] = 0;
                 if (_stopped) return 0;
-                if (ss < sBeta) ext = 1;
+                if (ss < sBeta) ext = T.SingExt != 0 && !pv && ss < sBeta - 25 && ply < 60 ? 2 : 1;
                 else if (sBeta >= beta) return sBeta;
+                else if (T.SingExt != 0 && ttScore >= beta) ext = -2;
+                else if (T.SingExt != 0 && cut) ext = -1;
             }
 
             // Futility: a poca profunditat, una jugada tranquil·la que no dona escac i amb l'avaluació
@@ -489,8 +730,25 @@ public sealed class Searcher
                           && staticEval + _futMargin * depth <= alpha;
             // Poda de jugades tardanes (LMP): a poca profunditat, les tranquil·les del final de la llista
             // gairebé mai no són la millor. Es tracten com les fútils (les que donen escac es cerquen igual).
-            futile |= quiet && !pv && !inCheck && ply > 0 && depth <= 4 && best > -Mate + 100
+            futile |= quiet && !pv && !inCheck && ply > 0 && depth <= T.LmpDepth && best > -TbWin + 1000
                       && legal >= 3 + depth * depth;
+            // Podes amb la profunditat que quedaria després de reduir (com més tard ve la jugada, més petita). Mai si la millor
+            // fins ara és una derrota segura (mat o taules de finals): potser la jugada podada era la que salvava.
+            if (!futile && ply > 0 && legal >= 1 && !pv && !inCheck && best > -TbWin + 1000 && alpha > -Mate + 1000
+                && (T.PrunePawns != 0 || _pos.HasNonPawnMaterial(_pos.Side)))
+            {
+                if (quiet)
+                {
+                    int lmrDepth = Math.Max(0, depth - 1 - Math.Max(0, _lmr[Math.Min(depth, 63) * 64 + Math.Min(legal + 1, 63)] - hist / _lmrHist));
+                    if (T.HistPrune > 0 && lmrDepth <= 5)
+                        futile = hist + cont < -T.HistPrune * depth;
+                    if (T.FutLmr > 0 && lmrDepth <= 8)
+                        futile |= staticEval + 60 + _futMargin * lmrDepth <= alpha;
+                    if (T.SeeQuiet > 0 && !futile && lmrDepth <= 8 && MoveGen.Flag(m) != MoveGen.FlagCastle)
+                        futile = See.Evaluate(_pos, m) < -T.SeeQuiet * lmrDepth * lmrDepth;
+                }
+                else if (T.SeeCap > 0 && losing && MoveGen.Promo(m) == 0 && See.Evaluate(_pos, m) < -T.SeeCap * depth) continue;
+            }
             if (futile && MoveGen.Flag(m) != MoveGen.FlagCastle)
             {
                 if (!_pos.QuietLegal(m)) continue;
@@ -498,7 +756,11 @@ public sealed class Searcher
                 futile = false; // dona escac: no es poda
             }
 
+            long nodes0 = _nodes;
+            _line[ply] = PieceTo(m);
+            _lineHist[ply] = quiet ? (_pos.Side * 64 + MoveGen.From(m)) * 64 + MoveGen.To(m) : -1;
             if (!_pos.MakeMove(m)) continue;
+            _tt.Prefetch(_pos.Key);
             legal++;
 
             if (futile && !_pos.InCheck())
@@ -510,24 +772,45 @@ public sealed class Searcher
             // PVS: la primera jugada es cerca amb finestra completa; la resta amb finestra nul·la
             // (amb LMR si cal) i només es repeteixen amb finestra completa si superen alfa en un node PV.
             int score;
-            if (legal == 1) score = -Negamax(depth - 1 + ext, -beta, -alpha, ply + 1);
+            if (legal == 1) score = -Negamax(depth - 1 + ext, -beta, -alpha, ply + 1, true, !pv && !cut);
             else
             {
-                bool reduce = quiet && depth >= 3 && legal >= _lmrStart && ply > 0 && !inCheck
-                              && m != _killers[ply * 2 + 0] && m != _killers[ply * 2 + 1] && !_pos.InCheck();
+                bool special = quiet && (inCheck || m == _killers[ply * 2 + 0] || m == _killers[ply * 2 + 1] || _pos.InCheck());
+                bool reduce = quiet && depth >= 3 && legal >= _lmrStart && ply > 0 && (T.LmrAll != 0 || !special);
                 int r = 0;
                 if (reduce)
                 {
                     // Les jugades amb bon history (que han tallat sovint) es redueixen menys.
-                    r = _lmr[Math.Min(depth, 63) * 64 + Math.Min(legal, 63)] - hist / _lmrHist;
+                    int h = T.ContLmr != 0 ? (hist + cont) / 2 : hist;
+                    r = _lmr[Math.Min(depth, 63) * 64 + Math.Min(legal, 63)] - h / _lmrHist;
+                    if (cut) r += T.LmrCut;
+                    if (special) r--;
+                    if (T.Improving != 0 && !improving) r++;
+                    if (T.TtCap != 0 && ttCap) r++;
+                    if (T.CutCnt != 0 && _cutCnt[ply + 1] > 2) r++;
                     r = Math.Min(r, depth - 2);
                 }
-                score = r > 0 ? -Negamax(depth - 1 + ext - r, -alpha - 1, -alpha, ply + 1) : alpha + 1;
-                if (score > alpha) score = -Negamax(depth - 1 + ext, -alpha - 1, -alpha, ply + 1);
+                else if (T.LmrCap != 0 && !quiet && depth >= 3 && legal >= _lmrStart && ply > 0 && !inCheck && !_pos.InCheck())
+                {
+                    // Captures tardanes: les que perden material es redueixen com les tranquil·les; les altres, dos nivells menys.
+                    r = _lmr[Math.Min(depth, 63) * 64 + Math.Min(legal, 63)] - (losing ? 0 : 2);
+                    if (cut) r += T.LmrCut;
+                    r = Math.Min(r, depth - 2);
+                }
+                score = r > 0 ? -Negamax(depth - 1 + ext - r, -alpha - 1, -alpha, ply + 1, true, true) : alpha + 1;
+                int nd = depth - 1 + ext;
+                if (T.Deeper != 0 && r > 0 && score > alpha)
+                {
+                    // La cerca reduïda ha superat alfa: si ho fa de molt, es mira un nivell més; si és just, un de menys.
+                    if (score > best + 40 + 2 * nd && ply < 60) nd++;
+                    else if (score < best + 8) nd--;
+                }
+                if (score > alpha) score = -Negamax(nd, -alpha - 1, -alpha, ply + 1, true, !cut);
                 if (pv && score > alpha && score < beta) score = -Negamax(depth - 1 + ext, -beta, -alpha, ply + 1);
             }
             _pos.UnmakeMove();
             if (_stopped) return 0;
+            if (ply == 0) _rootNodes[MoveGen.From(m) * 64 + MoveGen.To(m)] += _nodes - nodes0;
 
             if (score > best)
             {
@@ -539,16 +822,36 @@ public sealed class Searcher
                     alpha = score;
                     if (alpha >= beta)
                     {
+                        _cutCnt[ply]++;
                         if (quiet) UpdateQuietHistory(m, ply, depth, tried[..triedCount]);
+                        int capBonus = Bonus(depth);
+                        if (capIdx >= 0) BumpCapture(capIdx, capBonus);
+                        foreach (int c in triedCap[..capCount]) BumpCapture(c, -capBonus);
                         break;
                     }
                 }
             }
             if (quiet && triedCount < tried.Length) tried[triedCount++] = m;
+            if (capIdx >= 0 && capCount < triedCap.Length) triedCap[capCount++] = capIdx;
         }
 
         if (legal == 0) return excl != 0 ? alpha0 : inCheck ? -Mate + ply : 0;
 
+        // Si cap jugada no supera alfa, la "millor" és arbitrària: es conserva la que ja hi havia a la taula.
+        if (T.TtFail != 0 && best <= alpha0) bestMove = 0;
+        // Cap jugada no supera alfa: la tranquil·la que ha portat el rival fins aquí era bona, i es recorda.
+        if (T.Prior != 0 && best <= alpha0 && excl == 0 && ply >= 1 && _lineHist[ply - 1] >= 0)
+        {
+            int pb = Bonus(depth);
+            ref int ph = ref _history[_lineHist[ply - 1]];
+            ph += pb - ph * pb / HistoryMax;
+            for (int back = 2; back <= 3 && T.ContHist != 0; back++)
+                if (ply >= back && _line[ply - back] >= 0)
+                {
+                    ref short pc = ref _cont[_line[ply - back] * 768 + _line[ply - 1]];
+                    pc = (short)(pc + pb - pc * pb / HistoryMax);
+                }
+        }
         int stored = best;
         if (stored > Mate - 100) stored += ply;
         else if (stored < -Mate + 100) stored -= ply;
@@ -562,10 +865,85 @@ public sealed class Searcher
             int target = Math.Clamp(best - rawEval, -CorrLimit, CorrLimit) * CorrGrain;
             ref int e = ref _corr[_pos.Side * CorrSize + corrIdx];
             e += (target - e) * Math.Min(depth + 1, 16) / 256;
+            if (contIdx >= 0)
+            {
+                ref int ec = ref _corrCont[contIdx];
+                ec += (target - ec) * Math.Min(depth + 1, 16) / 256;
+            }
+            if (T.CorrNp > 0)
+                for (int c = 0; c < 2; c++)
+                {
+                    ref int en = ref _corrNp[(c * 2 + _pos.Side) * CorrSize + PieceIndex(c)];
+                    en += (target - en) * Math.Min(depth + 1, 16) / 256;
+                }
         }
 
-        if (excl == 0) _tt.Store(key, bestMove, stored, inCheck ? TranspositionTable.NoEval : Math.Clamp(rawEval, -Mate, Mate), depth, bound);
+        if (excl == 0) _tt.Store(key, bestMove == 0 && T.TtFail != 0 ? ttMove : bestMove, stored, inCheck ? TranspositionTable.NoEval : Math.Clamp(rawEval, -Mate, Mate), depth, bound);
         return best;
+    }
+
+    // Prova les captures que no perden material amb la quiescència i, si aguanten, amb una cerca reduïda contra pcBeta.
+    // move = 0 si cap no la supera.
+    int ProbCutSearch(int depth, int pcBeta, int ply, int ttMove, bool cut, int minSee, out int move)
+    {
+        move = 0;
+        Span<int> moves = stackalloc int[320];
+        Span<int> scores = stackalloc int[320];
+        int n = MoveGen.Generate(_pos, moves, capturesOnly: true);
+        ScoreMoves(moves, scores, n, ttMove, ply);
+        for (int i = 0; i < n; i++)
+        {
+            PickBest(moves, scores, i, n);
+            int m = moves[i];
+            if (IsQuiet(m) || See.Loses(_pos, m)) continue;
+            if (minSee > 0 && MoveGen.Promo(m) == 0 && See.Evaluate(_pos, m) < minSee) continue; // el SEE compta el peó com a 100
+            _line[ply] = PieceTo(m);
+            _lineHist[ply] = -1;
+            if (!_pos.MakeMove(m)) continue;
+            _tt.Prefetch(_pos.Key);
+            int score = -Quiesce(-pcBeta, -pcBeta + 1, ply + 1);
+            if (score >= pcBeta) score = -Negamax(depth - 4, -pcBeta, -pcBeta + 1, ply + 1, true, !cut);
+            _pos.UnmakeMove();
+            if (_stopped) return 0;
+            if (score >= pcBeta) { move = m; return score; }
+        }
+        return 0;
+    }
+
+    // Ajusta l'avaluació de la xarxa segons el material que queda i les jugades sense progrés.
+    int Adjust(int eval)
+    {
+        if (T.EvalScale != 100) eval = eval * T.EvalScale / 100;
+        if (T.MatScale != 0)
+        {
+            ulong Of(int t) => _pos.Bb[t] | _pos.Bb[6 + t];
+            int phase = 3 * System.Numerics.BitOperations.PopCount(Of(Pc.Knight) | Of(Pc.Bishop))
+                        + 5 * System.Numerics.BitOperations.PopCount(Of(Pc.Rook)) + 9 * System.Numerics.BitOperations.PopCount(Of(Pc.Queen));
+            eval = eval * (6200 + T.MatScale * (phase - 40)) / 6200; // 62 = totes les peces; 40, un mig joc habitual
+        }
+        if (T.Fifty != 0) eval = eval * (200 - _pos.Halfmove) / 200;
+        return eval;
+    }
+
+    // Correcció de l'avaluació estàtica, en centipeons.
+    int Correction(int pawnIdx)
+    {
+        long c = (long)_corr[_pos.Side * CorrSize + pawnIdx] * _corrWeight;
+        if (T.CorrNp > 0)
+            c += (long)(_corrNp[_pos.Side * CorrSize + PieceIndex(0)] + _corrNp[(2 + _pos.Side) * CorrSize + PieceIndex(1)]) * T.CorrNp;
+        return (int)(c / (100 * CorrGrain));
+    }
+
+    // Hash de les peces (sense els peons) d'un color.
+    int PieceIndex(int color)
+    {
+        int b = color * 6;
+        ulong h = _pos.Bb[b + Pc.Knight] * 0x9E3779B97F4A7C15UL ^ _pos.Bb[b + Pc.Bishop] * 0xC2B2AE3D27D4EB4FUL
+                ^ _pos.Bb[b + Pc.Rook] * 0x165667B19E3779F9UL ^ _pos.Bb[b + Pc.Queen] * 0xD6E8FEB86659FD93UL
+                ^ _pos.Bb[b + Pc.King] * 0xA0761D6478BD642FUL;
+        h ^= h >> 32;
+        h ^= h >> 15;
+        return (int)(h & (CorrSize - 1));
     }
 
     // Índex de la taula de correcció: hash de les posicions dels peons de les dues bandes.
@@ -589,8 +967,10 @@ public sealed class Searcher
         ulong key = _pos.Key;
         bool pv = beta - alpha > 1;
         int ttMove = 0, ttEval = TranspositionTable.NoEval;
+        bool ttHit = false;
         if (_tt.Probe(key, out int tm, out int ts, out ttEval, out _, out Bound tb))
         {
+            ttHit = true;
             ttMove = tm;
             if (ts > Mate - 100) ts -= ply;
             else if (ts < -Mate + 100) ts += ply;
@@ -602,24 +982,33 @@ public sealed class Searcher
             }
         }
 
-        int stand = ttEval != TranspositionTable.NoEval ? ttEval : Eval.Evaluate(_pos);
-        int standStore = Math.Clamp(stand, -Mate, Mate);
-        if (stand >= beta)
+        // En escac no es pot "passar": en lloc de l'avaluació es miren totes les fugides.
+        bool evas = T.QsEvas != 0 && ply < MaxPly && _pos.InCheck();
+        int stand = evas ? -Mate + ply : ttEval != TranspositionTable.NoEval ? ttEval : Eval.Evaluate(_pos);
+        int standStore = evas ? TranspositionTable.NoEval : Math.Clamp(stand, -Mate, Mate);
+        if (!evas)
         {
-            _tt.Store(key, 0, beta, standStore, 0, Bound.Lower);
-            return beta;
+            stand = Adjust(stand);
+            if (T.QsCorr != 0) stand = Math.Clamp(stand + Correction(CorrIndex()), -Mate + 100, Mate - 100);
+            if (T.TtEval != 0 && ttHit && Math.Abs(ts) < Mate - 1000 && (tb == Bound.Exact || tb == (ts > stand ? Bound.Lower : Bound.Upper))) stand = ts;
+            if (stand >= beta)
+            {
+                int sb = T.QsSoft != 0 ? stand : beta;
+                _tt.Store(key, 0, sb, standStore, 0, Bound.Lower);
+                return sb;
+            }
         }
-        int alpha0 = alpha;
+        int alpha0 = alpha, best = stand, legal = 0;
         if (stand > alpha) alpha = stand;
 
         // Com a Negamax, la jugada de la taula primer i sense generar; aquí només si és una de les que
-        // la quiescència genera (captura, captura al pas o promoció).
+        // la quiescència genera (captura, captura al pas o promoció; en escac, qualsevol).
         Span<int> moves = stackalloc int[320];
         Span<int> scores = stackalloc int[320];
         int n = 0;
         bool generated = false;
         int ttFull = ttMove != 0 ? MoveGen.PseudoLegal(_pos, ttMove) : 0;
-        if (ttFull != 0 && _pos.Board[MoveGen.To(ttFull)] == -1 && MoveGen.Flag(ttFull) != MoveGen.FlagEp && MoveGen.Promo(ttFull) == 0)
+        if (!evas && ttFull != 0 && _pos.Board[MoveGen.To(ttFull)] == -1 && MoveGen.Flag(ttFull) != MoveGen.FlagEp && MoveGen.Promo(ttFull) == 0)
             ttFull = 0;
 
         int bestMove = 0;
@@ -632,7 +1021,7 @@ public sealed class Searcher
                 if (!generated)
                 {
                     generated = true;
-                    n = MoveGen.Generate(_pos, moves, capturesOnly: true);
+                    n = MoveGen.Generate(_pos, moves, capturesOnly: !evas);
                     ScoreMoves(moves, scores, n, ttMove);
                     if (ttFull != 0) PickBest(moves, scores, 0, n);
                 }
@@ -640,24 +1029,75 @@ public sealed class Searcher
                 PickBest(moves, scores, i, n);
                 m = moves[i];
             }
-            if (See.Loses(_pos, m)) continue; // SEE: a la quiescència les captures perdedores no es miren
+            if (evas)
+            {
+                // Un cop hi ha una fugida que no perd per mat, les que deixen material no es miren.
+                if (best > -Mate + 1000 && MoveGen.Flag(m) != MoveGen.FlagCastle && See.Evaluate(_pos, m) < 0) continue;
+            }
+            else
+            {
+                // Futility: ni guanyant la peça sencera (i un marge) s'arriba a alfa.
+                if (T.QsFut > 0 && MoveGen.Promo(m) == 0 && alpha < Mate - 1000)
+                {
+                    int to = MoveGen.To(m);
+                    int victim = _pos.Board[to] == -1 ? Pc.Pawn : _pos.Board[to] % 6;
+                    int fut = stand + NetValue[victim] + T.QsFut;
+                    if (fut <= alpha) { if (fut > best) best = fut; continue; }
+                }
+                if (See.Loses(_pos, m)) continue; // SEE: a la quiescència les captures perdedores no es miren
+            }
             if (!_pos.MakeMove(m)) continue;
+            _tt.Prefetch(_pos.Key);
+            legal++;
             int score = -Quiesce(-beta, -alpha, ply + 1);
             _pos.UnmakeMove();
             if (_stopped) return 0;
+            if (score > best) best = score;
             if (score >= beta)
             {
-                _tt.Store(key, m, beta, standStore, 0, Bound.Lower);
-                return beta;
+                int sb = T.QsSoft != 0 ? score : beta;
+                _tt.Store(key, m, ToTable(sb, ply), standStore, 0, Bound.Lower);
+                return sb;
             }
             if (score > alpha) { alpha = score; bestMove = m; }
         }
-        _tt.Store(key, bestMove, alpha, standStore, 0, alpha > alpha0 ? Bound.Exact : Bound.Upper);
-        return alpha;
+        if (evas && legal == 0) return -Mate + ply;
+        int ret = T.QsSoft != 0 ? best : alpha;
+        _tt.Store(key, bestMove, ToTable(ret, ply), standStore, 0, alpha > alpha0 ? Bound.Exact : Bound.Upper);
+        return ret;
+    }
+
+    // Les puntuacions de mat es desen relatives a la posició, no a l'arrel.
+    static int ToTable(int score, int ply) => score > Mate - 100 ? score + ply : score < -Mate + 100 ? score - ply : score;
+
+    // Caselles que ataca el rival amb peons (0), amb peons i peces menors (1) i també amb torres (2).
+    void ThreatMaps(out ulong byPawn, out ulong byMinor, out ulong byRook)
+    {
+        const ulong FileA = 0x0101010101010101UL, FileH = 0x8080808080808080UL;
+        int them = _pos.Side ^ 1, b = them * 6;
+        ulong occ = _pos.Occ, p = _pos.Bb[b + Pc.Pawn];
+        byPawn = them == 0 ? ((p & ~FileA) << 7) | ((p & ~FileH) << 9) : ((p & ~FileH) >> 7) | ((p & ~FileA) >> 9);
+        byMinor = byPawn;
+        for (ulong q = _pos.Bb[b + Pc.Knight]; q != 0; q &= q - 1) byMinor |= Attacks.Knight[System.Numerics.BitOperations.TrailingZeroCount(q)];
+        for (ulong q = _pos.Bb[b + Pc.Bishop]; q != 0; q &= q - 1) byMinor |= Attacks.Bishop(System.Numerics.BitOperations.TrailingZeroCount(q), occ);
+        byRook = byMinor;
+        for (ulong q = _pos.Bb[b + Pc.Rook]; q != 0; q &= q - 1) byRook |= Attacks.Rook(System.Numerics.BitOperations.TrailingZeroCount(q), occ);
     }
 
     void ScoreMoves(Span<int> moves, Span<int> scores, int n, int ttMove = 0, int ply = -1)
     {
+        ulong byPawn = 0, byMinor = 0, byRook = 0, diagCheck = 0, lineCheck = 0;
+        int enemyKing = 0;
+        if (ply >= 0)
+        {
+            if (T.Threat != 0) ThreatMaps(out byPawn, out byMinor, out byRook);
+            if (T.ChkOrd != 0)
+            {
+                enemyKing = _pos.KingSquare(_pos.Side ^ 1);
+                diagCheck = Attacks.Bishop(enemyKing, _pos.Occ);
+                lineCheck = Attacks.Rook(enemyKing, _pos.Occ);
+            }
+        }
         for (int i = 0; i < n; i++)
         {
             int m = moves[i];
@@ -669,8 +1109,7 @@ public sealed class Searcher
             if (victim >= 0)
             {
                 score = 10000 + Eval.Value[victim] * 10 - attacker;
-                // Les captures que perden material van darrere de totes les jugades tranquil·les.
-                if (See.Loses(_pos, m)) score -= 40000;
+                if (T.CapHist != 0) score += _capHist[(_pos.Board[from] * 64 + to) * 6 + victim] / 8;
             }
             int promo = MoveGen.Promo(m);
             if (promo != 0) score += 9000 + Eval.Value[promo];
@@ -679,7 +1118,32 @@ public sealed class Searcher
                 // Jugada tranquil·la: killers per sobre, després history (< 7000, sota de les captures).
                 if (m == _killers[ply * 2 + 0]) score = 8000;
                 else if (m == _killers[ply * 2 + 1]) score = 7500;
-                else score = _history[(_pos.Side * 64 + from) * 64 + to];
+                else
+                {
+                    score = _history[(_pos.Side * 64 + from) * 64 + to];
+                    if (T.ContHist != 0) score = (score + ContScore(m, ply)) / 3; // entre -6000 i 6000, com abans
+                    if (T.Threat != 0 && attacker is >= Pc.Knight and <= Pc.Queen)
+                    {
+                        ulong danger = attacker == Pc.Queen ? byRook : attacker == Pc.Rook ? byMinor : byPawn;
+                        int w = attacker == Pc.Queen ? T.Threat * 2 : attacker == Pc.Rook ? T.Threat * 3 / 2 : T.Threat;
+                        if ((danger >> from & 1) != 0) score += w;
+                        if ((danger >> to & 1) != 0) score -= w;
+                    }
+                    if (T.ChkOrd != 0)
+                    {
+                        ulong from2 = attacker switch
+                        {
+                            Pc.Pawn => Attacks.Pawn[(_pos.Side ^ 1) * 64 + enemyKing],
+                            Pc.Knight => Attacks.Knight[enemyKing],
+                            Pc.Bishop => diagCheck,
+                            Pc.Rook => lineCheck,
+                            Pc.Queen => diagCheck | lineCheck,
+                            _ => 0UL,
+                        };
+                        if ((from2 >> to & 1) != 0 && MoveGen.Flag(m) != MoveGen.FlagCastle && See.Evaluate(_pos, m) >= 0) score += T.ChkOrd;
+                    }
+                    score = Math.Clamp(score, -15000, 7200); // per sota de les killers i per sobre de les captures que perden material
+                }
             }
             scores[i] = score;
         }

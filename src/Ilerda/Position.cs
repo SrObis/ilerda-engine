@@ -336,7 +336,17 @@ public sealed class Position
 
     public int KingSquare(int color) => BitOperations.TrailingZeroCount(Bb[color * 6 + Pc.King]);
 
-    public bool InCheck() => IsAttacked(KingSquare(Side), Side ^ 1);
+    ulong _checkKey;  // clau de l'última posició consultada a InCheck, i el seu resultat
+    bool _checkValue;
+
+    /// <summary>Cert si el bàndol que juga està en escac. Recorda l'última resposta: la cerca ho pregunta dues vegades per posició.</summary>
+    public bool InCheck()
+    {
+        if (_checkKey == Key) return _checkValue;
+        _checkValue = IsAttacked(KingSquare(Side), Side ^ 1);
+        _checkKey = Key;
+        return _checkValue;
+    }
 
     /// <summary>Fa el moviment. Si deixa el propi rei en escac, el desfà i retorna false.</summary>
     public bool MakeMove(int m)
