@@ -4,23 +4,24 @@
 
 Motor d'escacs UCI escrit en C#, fet des de zero. Ilerda és el nom romà de Lleida.
 
-**Estat:** v0.16.3 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, ponder, SEE, poda de jugades tardanes (LMP), cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
+**Estat:** v0.17.0 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, ponder, SEE, poda de jugades tardanes (LMP), cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
 
 ## Què inclou
 
 - Bitboards (atacs de peces lliscants amb magic bitboards) i generació de moviments pseudolegals amb comprovació de legalitat (enroc, captura al pas i promocions incloses).
-- Cerca negamax amb alfa-beta, aprofundiment iteratiu, cerca de quiescència, extensió per escac i ordenació MVV-LVA.
-- Claus Zobrist incrementals, taula de transposició (opció UCI `Hash`, 64 MB per defecte) amb buckets de 4 entrades, edat i avaluació estàtica, i detecció de repeticions.
+- Cerca negamax amb alfa-beta, aprofundiment iteratiu, cerca de quiescència i ordenació MVV-LVA, amb les captures que perden material (SEE) al final. Des de la 0.17.0 els escacs no allarguen la cerca: es miren totes les fugides quan l'escac és a l'horitzó (`CheckExt`).
+- Claus Zobrist incrementals, taula de transposició (opció UCI `Hash`, 64 MB per defecte) amb buckets de 4 entrades (cada un és una línia de memòria cau i es demana per endavant), edat i avaluació estàtica, i detecció de repeticions.
 - Taules per material insuficient (`Position.InsufficientMaterial`): només reis, un sol cavall o alfil, o només alfils a caselles del mateix color. La cerca i la quiescència hi retornen 0, en lloc de fiar-se de l'avaluació de la xarxa.
-- Ordenació de jugades tranquil·les amb killers (2 per nivell) i history amb *malus* i *gravity*: la jugada tranquil·la que talla rep un bonus (`depth²`, màxim 1500) i les tranquil·les provades abans que no han tallat reben el mateix valor en negatiu; el canvi es redueix a mesura que el valor s'acosta al màxim (6000), així queda acotat.
+- Ordenació de jugades tranquil·les amb killers (2 per nivell) i history amb *malus* i *gravity*: la jugada tranquil·la que talla rep un bonus (proporcional a la profunditat, màxim 1500; opció `HistBonus`) i les tranquil·les provades abans que no han tallat reben el mateix valor en negatiu; el canvi es redueix a mesura que el valor s'acosta al màxim (6000), així queda acotat. Des de la 0.17.0 s'hi suma el history de continuació (`ContHist`): com ha anat la jugada després de la jugada anterior del rival i de la pròpia d'abans.
 - PVS (*principal variation search*): la primera jugada de cada node es cerca amb finestra completa i la resta amb finestra nul·la; només es repeteixen amb finestra completa si superen alfa en un node PV.
-- Finestres d'aspiració: a partir de profunditat 5 el fil principal cerca al voltant de la puntuació de la iteració anterior (±20 cp) i eixampla la finestra al doble cada cop que falla.
-- Extensions singulars (des de la 0.14.2, opcions `SingDepth` i `SingMargin`): si la jugada de la taula de transposició és clarament millor que totes les altres, s'allarga un nivell; si ni sense ella es perd, el node es talla. Vegeu el [CHANGELOG](CHANGELOG.md).
-- Poda null move (no en escac, ni sense peces, ni dues vegades seguides).
+- Finestres d'aspiració: a partir de profunditat 5 el fil principal cerca al voltant de la puntuació de la iteració anterior (±22 cp) i eixampla la finestra al doble cada cop que falla.
+- Extensions singulars (des de la 0.14.2, opcions `SingDepth` i `SingMargin`): si la jugada de la taula de transposició és clarament millor que totes les altres, s'allarga un nivell; si ni sense ella es perd, el node es talla. Des de la 0.17.0, extensió doble o negativa segons el marge (`SingExt`). Vegeu el [CHANGELOG](CHANGELOG.md).
+- Poda null move (no en escac, ni sense peces, ni dues vegades seguides), només als nodes on s'espera un tall (`NmpCut`) i amb una reducció que creix amb la profunditat i l'avantatge (`NullDeep`).
 - LMR: les jugades tranquil·les que es proven tard es cerquen a menys profunditat i, si sorprenen, es tornen a cercar a fons. Els paràmetres són opcions UCI (`LmrDiv`, `LmrStart`, `LmrHist`).
 - Reverse futility (profunditat ≤ 6) i futility (≤ 4), amb marges configurables (`RfpMargin`, `FutMargin`).
+- Poda per SEE fora de PV i d'escac (`SeeQuiet`, `SeeCap`), poda de tranquil·les amb mal history (`HistPrune`) i ProbCut (`ProbCut`): si una captura supera beta amb marge en una cerca reduïda, el node es talla. També razoring (`Razor`) i podes que miren si l'avaluació millora (`Improving`).
 - Cerca multifil amb Lazy SMP (opció UCI `Threads`, 1 per defecte): els fils ajudants cerquen la mateixa posició amb una taula de transposició compartida sense bloquejos i el fil principal tria la jugada. Vegeu [Multifil](#multifil-lazy-smp).
-- Control de temps (`wtime`, `btime`, `winc`, `binc`, `movestogo`, `movetime`, `depth`, `infinite`), amb opció `MoveOverhead` (20 ms per defecte). Des de la 0.13.2, temps òptim i límit dur: passat l'òptim no es comença cap iteració nova, i l'òptim s'allarga si la millor jugada canvia o la puntuació cau, i s'escurça si la jugada és estable (opcions `TmDiv` 50 i `TmHard` 500 %; `Tm=0` torna a la gestió antiga). Mai més d'un terç del temps que queda.
+- Control de temps (`wtime`, `btime`, `winc`, `binc`, `movestogo`, `movetime`, `depth`, `infinite`), amb opció `MoveOverhead` (20 ms per defecte) i `MoveLag` (0 per defecte: reserva el retard de xarxa, en ms, de les jugades que falten; útil sense increment). Des de la 0.13.2, temps òptim i límit dur: passat l'òptim no es comença cap iteració nova, i l'òptim s'allarga si la millor jugada canvia o la puntuació cau, i s'escurça si la jugada és estable (opcions `TmDiv` 50 i `TmHard` 500 %; `Tm=0` torna a la gestió antiga). Mai més d'un terç del temps que queda.
 - Avaluació NNUE (xarxa 768 → 256 → 1 amb SCReLU, acumuladors incrementals i xarxa incrustada; opció `EvalFile`) i, com a alternativa (`EvalFile none`), l'avaluació *tapered* amb taules PeSTO.
 - Comandes extra: `perft N`, `divide N`, `d` (mostra el tauler) i `bench [profunditat]` (cerca de profunditat fixa, 12 per defecte, sobre 10 posicions fixes; el total de nodes serveix de signatura de la versió i és determinista amb `Threads=1`).
 - `ilerda book <línies> <fitxer> [fils] [llavor] [nodes] [marge]`: crea un llibre d'obertures EPD equilibrades per a `datagen`. Vegeu [Llibre d'obertures propi](#llibre-dobertures-propi-ilerda-book).
@@ -39,7 +40,7 @@ dotnet run -c Release --project src/Ilerda                # mode UCI
 
 La suite de perft ha de passar sempre abans de tocar la cerca: si falla, hi ha un error al generador de moviments.
 
-`test` també comprova la signatura del `bench 12` (10.965.101 nodes amb un fil, constant `ExpectedBench` a `PerftSuite.cs`): si canvia sense haver tocat la cerca o la xarxa a propòsit, hi ha un error. Quan es canvia a propòsit, s'actualitza la constant. GitHub Actions (`.github/workflows/test.yml`) executa `test` a cada `push` i `pull request`.
+`test` també comprova la signatura del `bench 12` (536.783 nodes amb un fil, constant `ExpectedBench` a `PerftSuite.cs`): si canvia sense haver tocat la cerca o la xarxa a propòsit, hi ha un error. Quan es canvia a propòsit, s'actualitza la constant. GitHub Actions (`.github/workflows/test.yml`) executa `test` a cada `push` i `pull request`.
 
 Per jugar-hi, afegeix l'executable (`src/Ilerda/bin/Release/net8.0/`) a Arena, En Croissant o Cute Chess com a motor UCI.
 
@@ -340,7 +341,8 @@ Cada part per separat perd uns 35 Elo, i juntes es sumen. Amb tot activat el mot
 - [x] NNUE més ràpida: acumulador mandrós, producte final amb AVX2 i `SkipLocalsInit` (v0.15.2: mateixos nodes i +28 % de nodes per segon; +76,1 ± 7,2 Elo contra la 0.15.1, 4.572 partides a 5+0,05, +1667 =2224 −681; a ritmes més lents el guany serà més petit)
 - [x] Segona ronda de velocitat: `ApplyDelta` amb vectors de 256 bits, arrays d'una dimensió, jugada de la taula abans de generar i futility sense fer la jugada (v0.15.3: +16 % de nodes per segon; +44,3 ± 6,6 Elo contra la 0.15.2, 5.000 partides a 5+0,05, +1485 =2664 −851)
 - [x] Xarxa nova amb 518 M de posicions de la 0.15.3 més les velles (v0.16.0: +237 ± 11 Elo contra la 0.15.3, 3.039 partides a 5+0,05, +1965 =915 −159, autojoc; la correcció amb taules de les dades noves i els finals jugats amb taules, provats i no adoptats: −19,8 ± 14,3 i −4,5 ± 14,2 Elo)
-- [ ] History de continuació (provada i no adoptada; vegeu [History de continuació](#history-de-continuació-provada-i-no-adoptada))
+- [x] Cerca més selectiva i afinada (v0.17.0: poda per SEE, ProbCut, history de continuació a l'ordenació, *improving*, *razoring* i marges afinats amb unes 27.000 partides; la versió final fa +83 ± 15 Elo en autojoc contra la primera, 808 partides; vegeu el [CHANGELOG](CHANGELOG.md))
+- [x] History de continuació, només a l'ordenació (v0.17.0, `ContHist`; la primera prova no es va adoptar, vegeu [History de continuació](#history-de-continuació-provada-i-no-adoptada))
 - [ ] Enviar a CCRL i CEGT, i després a les divisions baixes del TCEC
 
 ## Llicència

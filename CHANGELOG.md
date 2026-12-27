@@ -1,5 +1,44 @@
 # Canvis
 
+## 0.17.0 — Cerca més selectiva i més ràpida
+
+**Problema.** Les derrotes del bot eren graduals, sense grans errors: només el 18 % de la probabilitat de guanyar que es perdia venia d'errors grossos. I per arribar a profunditat 16 (24 posicions, un fil) l'Ilerda mirava 6,6 M de posicions, moltes més que els motors forts.
+
+**Canvi.** Totes són idees conegudes de la programació d'escacs, amb codi propi. Cada una té una opció UCI per apagar-la o ajustar-la.
+
+- **Poda per SEE a la cerca principal** (`SeeQuiet`, `SeeCap`): fora de PV i d'escac, no es cerquen les tranquil·les que deixen massa material ni les captures que en perden massa, segons la profunditat.
+- **History més ràpid** (`HistBonus`): el bonus creix en proporció a la profunditat (màxim 1500) i no amb el quadrat, que a poca profunditat gairebé no ensenyava res.
+- **History de continuació** (`ContHist`) per ordenar: té en compte la jugada anterior del rival i la pròpia d'abans.
+- **Poda de tranquil·les amb mal history** (`HistPrune`).
+- **ProbCut** (`ProbCut`): si una captura ja supera beta amb marge en una cerca molt reduïda, es talla.
+- **Null move** més profunda (`NullDeep`) i només on s'espera un tall (`NmpCut`): la cerca ara sap si espera que un node talli.
+- **Correcció de l'avaluació** també segons les peces de cada bàndol (`CorrNp`), no només els peons, i també a la quiescència (`QsCorr`).
+- **Taula de transposició:** quan cap jugada no supera alfa, ja no s'hi desa una "millor jugada" arbitrària (`TtFail`).
+- **Escacs:** ja no s'allarga cada escac; només es resol amb totes les fugides quan arriba a l'horitzó (`CheckExt`).
+- **Velocitat, sense canviar la cerca:** cada bloc de la taula ocupa una línia de memòria cau i es demana per endavant (*prefetch*), el SEE es calcula quan toca provar la captura i no per a totes, i l'escac es recorda entre el pare i el fill. Amb el mateix desempat entre jugades iguals, els nodes són idèntics.
+- **Avaluació més fina amb la taula** (`TtEval`): si la puntuació desada és una cota coherent, afina l'avaluació estàtica.
+- **Quiescència** (`QsSoft`): torna la puntuació trobada i no el límit de la finestra.
+- **Improving** (`Improving`), **razoring** (`Razor`) i **extensions singulars** dobles i negatives (`SingExt`).
+- **Marges afinats:** `LmrDiv` 222, `RfpMargin` 82, `SingDepth` 7, `CorrWeight` 50 i finestra d'aspiració de ±22 (`AspDelta`).
+- **Rellotge** (`MoveLag`, 0 per defecte): reserva el retard de la xarxa de les jugades que falten (unes 40). És per a partides sense increment a Lichess.
+
+**Resultat** (autojoc, un fil, xarxa de 512). La versió s'ha fet en dos passos:
+
+| Prova | Ritme | Partides | Resultat | Elo |
+|---|---|---|---|---|
+| Primera versió contra la 0.16.3 | 3+0,03 | 160 | +43 =93 −24 | +41 ± 35 |
+| Primera versió contra la 0.16.3 | 10+0,1 | 66 | +27 =33 −6 | +115 ± 60 |
+| Primera versió, ja amb la millora de velocitat, contra la 0.16.3 | 5+0,05 | 113 | +45 =59 −9 | +115 (de +72 a +161) |
+| **Versió final contra la primera versió** | 5+0,05 | 808 | +248 =501 −59 | **+83 ± 15** |
+
+L'autojoc exagera, i la versió final no s'ha enfrontat directament a la 0.16.3 ni a cap rival extern. La primera versió, contra Stockfish limitat a `UCI_Elo` 3190 (5+0,05), va fer el 45,7 % en 127 partides i la 0.16.3, el 42,1 % en 126: a favor, però dins del marge d'error.
+
+**`MoveLag` a 1+0**, amb 200 ms de retard simulat per jugada: +31 =97 −6 contra el mateix motor sense la reserva, que va perdre 30 de les 134 partides per temps; amb la reserva, cap.
+
+**Com s'ha triat.** En lloc d'un matx per idea, cada parella de partides enfronta una combinació a l'atzar de les idees contra la combinació contrària, de manera que cada partida dona informació de totes alhora. Després es calcula l'efecte de cada una amb una regressió i la combinació triada es confirma amb un matx directe. L'afinament final són dues tandes, de 14.486 i 12.768 partides.
+
+**Provat i no adoptat:** reduir també les captures tardanes, una poda de futilitat a la quiescència, el history de continuació a la LMR (`ContLmr`), `EvalHist`, `NodeTm`, `ContCorr`, `CutCnt`, `Deeper` i altres. Les opcions hi continuen, apagades, per poder-les tornar a provar.
+
 ## 0.16.3 — Poda de jugades tardanes (LMP)
 
 - A profunditat ≤ 4, fora de PV i d'escac, les jugades tranquil·les a partir de la `3 + profunditat²` es tracten com les fútils. És la variant suau que havia quedat pendent a la 0.13.2.

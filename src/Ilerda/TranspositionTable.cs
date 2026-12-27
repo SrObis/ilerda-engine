@@ -1,3 +1,6 @@
+using System.Runtime.CompilerServices;
+using System.Runtime.Intrinsics.X86;
+
 namespace Ilerda;
 
 public enum Bound : byte { None = 0, Exact = 1, Lower = 2, Upper = 3 }
@@ -7,8 +10,9 @@ public enum Bound : byte { None = 0, Exact = 1, Lower = 2, Upper = 3 }
 /// Compartida entre els fils de la cerca (Lazy SMP) sense bloquejos: cada entrada són dos paraules de
 /// 64 bits, <c>Data</c> i <c>Check = clau ^ Data</c>. Si dos fils escriuen a la vegada i l'entrada queda
 /// a mitges, la comprovació falla i es tracta com a no trobada.
+/// Cada bucket ocupa exactament una línia de memòria cau, i es pot demanar per endavant amb <see cref="Prefetch"/>.
 /// </summary>
-public sealed class TranspositionTable
+public sealed unsafe class TranspositionTable
 {
     struct Entry
     {
@@ -37,7 +41,8 @@ public sealed class TranspositionTable
     static int AgeOf(ulong data) => (int)((data >> 58) & AgeMask);
     static int DepthOf(ulong data) => (int)((data >> 48) & 0xFF);
 
-    Entry[] _table = Array.Empty<Entry>();
+    Entry[] _mem = Array.Empty<Entry>(); // memòria fixada (el recol·lector no la mou), amb marge per alinear-la
+    Entry* _table;                       // primera entrada, alineada a 64 bytes
     ulong _bucketMask;
     volatile int _age;
 
@@ -48,23 +53,31 @@ public sealed class TranspositionTable
         long entries = Math.Max(1, megabytes) * 1024L * 1024L / 16;
         long buckets = 1;
         while (buckets * 2 * BucketSize <= entries) buckets *= 2;
-        _table = new Entry[buckets * BucketSize];
+        _mem = GC.AllocateArray<Entry>(checked((int)(buckets * BucketSize + 4)), pinned: true);
+        _table = (Entry*)(((nuint)Unsafe.AsPointer(ref _mem[0]) + 63) & ~(nuint)63);
         _bucketMask = (ulong)buckets - 1;
         _age = 0;
     }
 
     public void Clear()
     {
-        Array.Clear(_table);
+        Array.Clear(_mem);
         _age = 0;
     }
 
     /// <summary>Marca l'inici d'una cerca nova: les entrades de cerques anteriors passen a ser reemplaçables abans.</summary>
     public void NewSearch() => _age = (_age + 1) & AgeMask;
 
+    /// <summary>Demana a la CPU que vagi portant el bucket d'aquesta clau: quan arribi la consulta ja serà a la memòria cau.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void Prefetch(ulong key)
+    {
+        if (Sse.IsSupported) Sse.Prefetch0(_table + (long)(key & _bucketMask) * BucketSize);
+    }
+
     public bool Probe(ulong key, out int move, out int score, out int eval, out int depth, out Bound bound)
     {
-        int idx = (int)(key & _bucketMask) * BucketSize;
+        long idx = (long)(key & _bucketMask) * BucketSize;
         for (int i = 0; i < BucketSize; i++)
         {
             ref Entry e = ref _table[idx + i];
@@ -87,9 +100,10 @@ public sealed class TranspositionTable
 
     public void Store(ulong key, int move, int score, int eval, int depth, Bound bound)
     {
-        int idx = (int)(key & _bucketMask) * BucketSize;
+        long idx = (long)(key & _bucketMask) * BucketSize;
         int age = _age;
-        int victim = idx, victimValue = int.MaxValue;
+        long victim = idx;
+        int victimValue = int.MaxValue;
 
         for (int i = 0; i < BucketSize; i++)
         {
