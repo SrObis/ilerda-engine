@@ -4,12 +4,12 @@
 
 Motor d'escacs UCI escrit en C#, fet des de zero. Ilerda és el nom romà de Lleida.
 
-**Estat:** v0.17.0 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, ponder, SEE, poda de jugades tardanes (LMP), cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
+**Estat:** v0.17.1 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, ponder, SEE, poda de jugades tardanes (LMP), cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
 
 ## Què inclou
 
 - Bitboards (atacs de peces lliscants amb magic bitboards) i generació de moviments pseudolegals amb comprovació de legalitat (enroc, captura al pas i promocions incloses).
-- Cerca negamax amb alfa-beta, aprofundiment iteratiu, cerca de quiescència i ordenació MVV-LVA, amb les captures que perden material (SEE) al final. Des de la 0.17.0 els escacs no allarguen la cerca: es miren totes les fugides quan l'escac és a l'horitzó (`CheckExt`).
+- Cerca negamax amb alfa-beta, aprofundiment iteratiu, cerca de quiescència i ordenació MVV-LVA, amb les captures que perden material (SEE) al final. Des de la 0.17.0 els escacs no allarguen la cerca: es miren totes les fugides quan l'escac és a l'horitzó.
 - Claus Zobrist incrementals, taula de transposició (opció UCI `Hash`, 64 MB per defecte) amb buckets de 4 entrades (cada un és una línia de memòria cau i es demana per endavant), edat i avaluació estàtica, i detecció de repeticions.
 - Taules per material insuficient (`Position.InsufficientMaterial`): només reis, un sol cavall o alfil, o només alfils a caselles del mateix color. La cerca i la quiescència hi retornen 0, en lloc de fiar-se de l'avaluació de la xarxa.
 - Ordenació de jugades tranquil·les amb killers (2 per nivell) i history amb *malus* i *gravity*: la jugada tranquil·la que talla rep un bonus (proporcional a la profunditat, màxim 1500; opció `HistBonus`) i les tranquil·les provades abans que no han tallat reben el mateix valor en negatiu; el canvi es redueix a mesura que el valor s'acosta al màxim (6000), així queda acotat. Des de la 0.17.0 s'hi suma el history de continuació (`ContHist`): com ha anat la jugada després de la jugada anterior del rival i de la pròpia d'abans.
@@ -342,6 +342,7 @@ Cada part per separat perd uns 35 Elo, i juntes es sumen. Amb tot activat el mot
 - [x] Segona ronda de velocitat: `ApplyDelta` amb vectors de 256 bits, arrays d'una dimensió, jugada de la taula abans de generar i futility sense fer la jugada (v0.15.3: +16 % de nodes per segon; +44,3 ± 6,6 Elo contra la 0.15.2, 5.000 partides a 5+0,05, +1485 =2664 −851)
 - [x] Xarxa nova amb 518 M de posicions de la 0.15.3 més les velles (v0.16.0: +237 ± 11 Elo contra la 0.15.3, 3.039 partides a 5+0,05, +1965 =915 −159, autojoc; la correcció amb taules de les dades noves i els finals jugats amb taules, provats i no adoptats: −19,8 ± 14,3 i −4,5 ± 14,2 Elo)
 - [x] Cerca més selectiva i afinada (v0.17.0: poda per SEE, ProbCut, history de continuació a l'ordenació, *improving*, *razoring* i marges afinats amb unes 27.000 partides; la versió final fa +83 ± 15 Elo en autojoc contra la primera, 808 partides; vegeu el [CHANGELOG](CHANGELOG.md))
+- [x] Mats que acabaven en taules per repetició (v0.17.1: correcció, sense pèrdua de força: +5 ± 12 Elo contra la 0.17.0, 838 partides; vegeu el [CHANGELOG](CHANGELOG.md))
 - [x] History de continuació, només a l'ordenació (v0.17.0, `ContHist`; la primera prova no es va adoptar, vegeu [History de continuació](#history-de-continuació-provada-i-no-adoptada))
 - [ ] Enviar a CCRL i CEGT, i després a les divisions baixes del TCEC
 

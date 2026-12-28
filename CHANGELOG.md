@@ -1,5 +1,25 @@
 # Canvis
 
+## 0.17.1 — El mat que acabava en taules
+
+**Problema.** En una partida de torneig a Lichess, amb dama, alfil i cavall contra un rei gairebé sol, el motor anunciava «mat en 4», «mat en 3», «mat en 4»... i va acabar en taules per triple repetició. Dues causes:
+
+- La cerca s'aturava al primer «mat en N», encara que només vingués de la taula de transposició i no s'hagués cercat fins al final.
+- La taula no sap quines posicions ja han sortit a la partida: a tocar de l'arrel, amagava que el rival podia repetir per tercer cop.
+
+**Canvi.**
+
+- L'aprofundiment només s'atura per un mat quan la profunditat arriba fins al final del mat (`MateProven`).
+- Si alguna posició ja ha sortit dues vegades des de l'última jugada irreversible (`HasTwofoldInHistory`), les dues primeres jugades de la cerca no es tallen amb la taula.
+
+**Resultat.**
+
+- La posició de la partida, 12 intents: la 0.17.0 permet les taules en 6, i aquesta versió en cap.
+- Posicions guanyades del mateix torneig, acabades contra Stockfish: de 33 a 34 mats de 34.
+- Sense pèrdua de força contra la 0.17.0 (5+0,05, un fil, xarxa de 512): +122 =606 −110 en 838 partides, +5 ± 12 Elo. És una correcció, no una millora de força mesurable. El matx es va aturar abans de les 1.000 partides previstes.
+
+**Neteja.** S'han tret 23 opcions d'idees provades i no adoptades a la 0.17.0 (`CapHist`, `LmrCap`, `FutLmr`, `QsFut`, `MatScale`, `RfpSoft`, `IirCut`, `ContLmr`, `QsEvas`, `Fifty`, `PcSee`, `EvalHist`, `Threat`, `ChkOrd`, `TtHist`, `Deeper`, `CutCnt`, `TtCap`, `Prior`, `NodeTm`, `ContCorr`, `LmrAll` i `CheckExt`). El codi continua a l'historial de git. La cerca és idèntica: `bench 12` fa els mateixos 536.783 nodes.
+
 ## 0.17.0 — Cerca més selectiva i més ràpida
 
 **Problema.** Les derrotes del bot eren graduals, sense grans errors: només el 18 % de la probabilitat de guanyar que es perdia venia d'errors grossos. I per arribar a profunditat 16 (24 posicions, un fil) l'Ilerda mirava 6,6 M de posicions, moltes més que els motors forts.
@@ -14,7 +34,7 @@
 - **Null move** més profunda (`NullDeep`) i només on s'espera un tall (`NmpCut`): la cerca ara sap si espera que un node talli.
 - **Correcció de l'avaluació** també segons les peces de cada bàndol (`CorrNp`), no només els peons, i també a la quiescència (`QsCorr`).
 - **Taula de transposició:** quan cap jugada no supera alfa, ja no s'hi desa una "millor jugada" arbitrària (`TtFail`).
-- **Escacs:** ja no s'allarga cada escac; només es resol amb totes les fugides quan arriba a l'horitzó (`CheckExt`).
+- **Escacs:** ja no s'allarga cada escac; només es resol amb totes les fugides quan arriba a l'horitzó.
 - **Velocitat, sense canviar la cerca:** cada bloc de la taula ocupa una línia de memòria cau i es demana per endavant (*prefetch*), el SEE es calcula quan toca provar la captura i no per a totes, i l'escac es recorda entre el pare i el fill. Amb el mateix desempat entre jugades iguals, els nodes són idèntics.
 - **Avaluació més fina amb la taula** (`TtEval`): si la puntuació desada és una cota coherent, afina l'avaluació estàtica.
 - **Quiescència** (`QsSoft`): torna la puntuació trobada i no el límit de la finestra.
@@ -37,7 +57,7 @@ L'autojoc exagera, i la versió final no s'ha enfrontat directament a la 0.16.3 
 
 **Com s'ha triat.** En lloc d'un matx per idea, cada parella de partides enfronta una combinació a l'atzar de les idees contra la combinació contrària, de manera que cada partida dona informació de totes alhora. Després es calcula l'efecte de cada una amb una regressió i la combinació triada es confirma amb un matx directe. L'afinament final són dues tandes, de 14.486 i 12.768 partides.
 
-**Provat i no adoptat:** reduir també les captures tardanes, una poda de futilitat a la quiescència, el history de continuació a la LMR (`ContLmr`), `EvalHist`, `NodeTm`, `ContCorr`, `CutCnt`, `Deeper` i altres. Les opcions hi continuen, apagades, per poder-les tornar a provar.
+**Provat i no adoptat:** reduir també les captures tardanes, una poda de futilitat a la quiescència, el history de continuació a la LMR (`ContLmr`), `EvalHist`, `NodeTm`, `ContCorr`, `CutCnt`, `Deeper` i altres. Les opcions hi eren, apagades, fins a la 0.17.1.
 
 ## 0.16.3 — Poda de jugades tardanes (LMP)
 

@@ -190,6 +190,19 @@ public sealed class Position
         return false;
     }
 
+    /// <summary>Cert si alguna posició des de l'última jugada irreversible ha sortit dues vegades o més (l'actual inclosa).</summary>
+    public bool HasTwofoldInHistory()
+    {
+        int lowest = Math.Max(0, _histCount - Halfmove);
+        for (int i = _histCount; i >= lowest + 4; i--)
+        {
+            ulong k = i == _histCount ? Key : _keyHist[i];
+            for (int j = i - 4; j >= lowest; j -= 2)
+                if (_keyHist[j] == k) return true;
+        }
+        return false;
+    }
+
     void AddPiece(int sq, int piece)
     {
         Key ^= ZPiece[piece * 64 + sq];
