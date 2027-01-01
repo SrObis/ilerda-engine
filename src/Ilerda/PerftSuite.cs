@@ -45,8 +45,62 @@ public static class PerftSuite
     /// a propòsit (refactor, optimització de velocitat), hi ha un error. Quan es canvia la cerca o la xarxa,
     /// s'actualitza aquest valor amb la sortida de `bench`.
     /// </summary>
-    public const long ExpectedBench = 536_783;
+    public const long ExpectedBench = 605_367;
     const int BenchDepth = 12;
+
+    /// <summary>
+    /// Comprova, amb xarxes aleatòries (sense i amb buckets de rei), que l'acumulador incremental (jugades, desfer,
+    /// canvis de bucket o de mirall del rei) coincideix amb el calculat de zero des del FEN.
+    /// </summary>
+    public static bool RunNnueCheck(Action<string> output)
+    {
+        bool ok = true;
+        foreach (var (ib, mirall) in new[] { (1, false), (1, true), (10, false) })
+        {
+            Nnue.LoadSynthetic(ib, 32, 1234 + ib, mirall);
+            var rng = new Random(77 + ib);
+            long checks = 0, refreshes = 0, bad = 0;
+            var moves = new int[320];
+            for (int g = 0; g < 150 && bad == 0; g++)
+            {
+                var pos = new Position();
+                pos.SetFen(Position.StartFen);
+                for (int ply = 0; ply < 160; ply++)
+                {
+                    int n = MoveGen.Generate(pos, moves);
+                    int made = 0;
+                    for (int tries = 0; tries < 40 && made == 0; tries++)
+                    {
+                        int m = moves[rng.Next(n)];
+                        bool king = pos.Board[MoveGen.From(m)] % 6 == Pc.King;
+                        if (pos.MakeMove(m)) { made = 1; if (king) refreshes++; }
+                    }
+                    if (made == 0) break;
+                    // De tant en tant, es fan i desfan jugades abans de comparar (pila d'acumuladors i desfer).
+                    if (rng.Next(4) == 0)
+                    {
+                        int n2 = MoveGen.Generate(pos, moves);
+                        for (int t = 0; t < 10; t++)
+                        {
+                            int m2 = moves[rng.Next(n2)];
+                            if (pos.MakeMove(m2)) { _ = pos.Acc[0]; pos.UnmakeMove(); break; }
+                        }
+                    }
+                    var inc = pos.Acc.ToArray();
+                    var full = new Position();
+                    full.SetFen(DataGen.Fen(pos));
+                    var fresh = full.Acc;
+                    checks++;
+                    for (int i = 0; i < inc.Length; i++) if (inc[i] != fresh[i]) { bad++; break; }
+                    if (bad > 0) { output($"FAIL acumulador (buckets d'entrada {ib}): {DataGen.Fen(pos)}"); break; }
+                }
+            }
+            output($"{(bad == 0 ? "OK  " : "FAIL")} acumulador incremental amb {ib} bucket(s) d'entrada: {checks} posicions, {refreshes} jugades de rei");
+            ok &= bad == 0;
+        }
+        Nnue.LoadEmbedded();
+        return ok;
+    }
 
     /// <summary>Retorna true si el total de nodes del bench coincideix amb <see cref="ExpectedBench"/>.</summary>
     public static bool RunBench(Action<string> output)

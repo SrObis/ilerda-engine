@@ -3,7 +3,7 @@ namespace Ilerda;
 public static class Uci
 {
     public const string Name = "Ilerda";
-    public const string Version = "0.17.1";
+    public const string Version = "0.18.0";
     public const string Author = "Jordi Obis";
 
     static readonly object OutLock = new();
@@ -97,15 +97,15 @@ public static class Uci
                     Send("option name ContHist type spin default 1 min 0 max 1");
                     Send("option name LmrCut type spin default 1 min 0 max 5");
                     Send("option name SeeQuiet type spin default 12 min 0 max 200");
-                    Send("option name SeeCap type spin default 80 min 0 max 1000");
+                    Send("option name SeeCap type spin default 100 min 0 max 1000");
                     Send("option name HistPrune type spin default 1000 min 0 max 20000");
                     Send("option name QsCorr type spin default 1 min 0 max 1");
                     Send("option name ProbCut type spin default 200 min 0 max 1000");
                     Send("option name NullDeep type spin default 1 min 0 max 4");
-                    Send("option name EvalScale type spin default 100 min 10 max 400");
+                    Send("option name EvalScale type spin default 102 min 10 max 400");
                     Send("option name TtFail type spin default 1 min 0 max 1");
                     Send("option name HistBonus type spin default 160 min 0 max 1000");
-                    Send("option name CorrNp type spin default 50 min 0 max 200");
+                    Send("option name CorrNp type spin default 25 min 0 max 200");
                     Send("option name PrunePawns type spin default 1 min 0 max 1");
                     Send("option name LmpDepth type spin default 4 min 0 max 20");
                     Send("option name QsSoft type spin default 1 min 0 max 1");
@@ -115,7 +115,7 @@ public static class Uci
                     Send("option name NmpCut type spin default 1 min 0 max 1");
                     Send("option name SingExt type spin default 1 min 0 max 1");
                     Send("option name RfpDepth type spin default 6 min 0 max 20");
-                    Send("option name AspDelta type spin default 22 min 0 max 200");
+                    Send("option name AspDelta type spin default 16 min 0 max 200");
                     Send("option name EvalFile type string default <empty>");
                     Send("option name SyzygyPath type string default <empty>");
                     Send("option name SyzygyProbeDepth type spin default 1 min 1 max 100");

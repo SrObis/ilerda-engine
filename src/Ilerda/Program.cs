@@ -10,7 +10,8 @@ if (args.Length >= 1 && args[0] == "test")
 {
     bool perftOk = PerftSuite.Run(Console.WriteLine);
     bool benchOk = PerftSuite.RunBench(Console.WriteLine);
-    return perftOk && benchOk ? 0 : 1;
+    bool nnueOk = PerftSuite.RunNnueCheck(Console.WriteLine);
+    return perftOk && benchOk && nnueOk ? 0 : 1;
 }
 
 //   ilerda datagen <partides> <nodes> <fitxer> [fils] [llavor] [llibre.epd] [--finals] [--syzygy carpetes]  -> partides d'autojoc per generar dades

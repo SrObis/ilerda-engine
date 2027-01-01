@@ -24,7 +24,36 @@ public static class Nnue
     /// <summary>Nombre de buckets de sortida (1 = xarxa sense buckets, 8 = per nombre de peces).</summary>
     public static int Buckets { get; private set; } = 1;
 
-    static short[] _l0w = Array.Empty<short>(); // [768][Hidden]
+    /// <summary>Buckets d'entrada pel quadrat del propi rei (1 = sense; 10 = xarxa amb buckets de rei i mirall horitzontal).</summary>
+    public static int InputBuckets { get; private set; } = 1;
+
+    /// <summary>True si la xarxa gira el tauler (columna ^ 7) quan el propi rei és a les columnes e-h.</summary>
+    public static bool Mirall { get; private set; }
+
+    // Una xarxa d'una sola zona amb mirall té la mateixa mida que una de normal: el fitxer acaba amb aquesta marca (64 bytes).
+    static readonly byte[] MarcaMirall = System.Text.Encoding.ASCII.GetBytes("ILERDA-MIRALL-1".PadRight(64));
+
+    // Distribució de bullet (examples/progression/3_input_buckets.rs) per a les columnes a-d; les e-h es miren (columna ^ 7).
+    static readonly int[] KingBucketLayout =
+    {
+        0, 1, 2, 3,
+        4, 4, 5, 5,
+        6, 6, 6, 6,
+        7, 7, 7, 7,
+        8, 8, 8, 8,
+        8, 8, 8, 8,
+        9, 9, 9, 9,
+        9, 9, 9, 9,
+    };
+    static readonly int[] _kb = BuildKingBuckets();
+    static int[] BuildKingBuckets()
+    {
+        var kb = new int[64];
+        for (int i = 0; i < 64; i++) kb[i] = KingBucketLayout[(i / 8) * 4 + new[] { 0, 1, 2, 3, 3, 2, 1, 0 }[i % 8]];
+        return kb;
+    }
+
+    static short[] _l0w = Array.Empty<short>(); // [768 * InputBuckets][Hidden]
     static short[] _l0b = Array.Empty<short>(); // [Hidden]
     static short[] _l1w = Array.Empty<short>(); // [Buckets][2 * Hidden]: bàndol que juga, després l'altre
     static short[] _l1b = Array.Empty<short>(); // [Buckets]
@@ -60,14 +89,21 @@ public static class Nnue
         error = "";
         try
         {
-            // Mida = (768N + N + B*2N + B) * 2 bytes, arrodonida a múltiple de 64, amb B = 1 (sense buckets) o 8.
-            int h = 0, nb = 1;
-            foreach (int b in new[] { 1, 8 })
+            // Mida = (768*I*N + N + B*2N + B) * 2 bytes, arrodonida a múltiple de 64, amb B = 1 (sense buckets) o 8
+            // de sortida, i I = 1 (sense buckets d'entrada) o 10 (buckets de rei amb mirall).
+            int h = 0, nb = 1, ib = 1;
+            bool marca = raw.Length > 64 && raw.AsSpan(raw.Length - 64).SequenceEqual(MarcaMirall);
+            if (marca) raw = raw[..^64];
+            foreach (int i in new[] { 1, 10 })
             {
-                for (int n = 16; n <= 4096 && h == 0; n += 16)
+                foreach (int b in new[] { 1, 8 })
                 {
-                    int bytes = (768 * n + n + b * 2 * n + b) * 2;
-                    if ((bytes + 63) / 64 * 64 == raw.Length) { h = n; nb = b; }
+                    for (int n = 16; n <= 4096 && h == 0; n += 16)
+                    {
+                        int bytes = (768 * i * n + n + b * 2 * n + b) * 2;
+                        if ((bytes + 63) / 64 * 64 == raw.Length) { h = n; nb = b; ib = i; }
+                    }
+                    if (h != 0) break;
                 }
                 if (h != 0) break;
             }
@@ -75,16 +111,19 @@ public static class Nnue
 
             var s = new short[raw.Length / 2];
             Buffer.BlockCopy(raw, 0, s, 0, raw.Length);
-            _l0w = s[..(768 * h)];
-            _l0b = s[(768 * h)..(769 * h)];
-            _l1w = s[(769 * h)..((769 + 2 * nb) * h)];
-            _l1b = s[((769 + 2 * nb) * h)..((769 + 2 * nb) * h + nb)];
+            int w0 = 768 * ib * h;
+            _l0w = s[..w0];
+            _l0b = s[w0..(w0 + h)];
+            _l1w = s[(w0 + h)..(w0 + (1 + 2 * nb) * h)];
+            _l1b = s[(w0 + (1 + 2 * nb) * h)..(w0 + (1 + 2 * nb) * h + nb)];
             // El camí ràpid d'AVX2 multiplica activació (≤ 255) per pes en i16: només val si cap pes passa de 128.
             int maxW = 0;
             foreach (short w in _l1w) maxW = Math.Max(maxW, Math.Abs((int)w));
             _fastOut = maxW <= 128;
             Buckets = nb;
-            Hidden = h;
+            InputBuckets = ib;
+            Mirall = marca || ib > 1;
+            Hidden = h; Versio++;
             return true;
         }
         catch (Exception e)
@@ -100,19 +139,109 @@ public static class Nnue
     static int Feature(int persp, int piece, int sq) =>
         (piece / 6 == persp ? 0 : 384) + (piece % 6) * 64 + (persp == 0 ? sq : sq ^ 56);
 
+    /// <summary>Desplaçament de bucket i mirall de la perspectiva <paramref name="persp"/> amb el seu rei a <paramref name="ksq"/>.</summary>
+    static int Off(int persp, int ksq, out int flip)
+    {
+        if (!Mirall) { flip = 0; return 0; }
+        int r = persp == 0 ? ksq : ksq ^ 56;
+        flip = (r & 7) > 3 ? 7 : 0;
+        return InputBuckets == 1 ? 0 : _kb[r] * 768;
+    }
+
+    static int Feat(int persp, int piece, int sq, int off, int flip) => off + (Feature(persp, piece, sq) ^ flip);
+
+    /// <summary>True si, en moure el rei de <paramref name="persp"/> de <paramref name="from"/> a <paramref name="to"/>, canvia el bucket o el mirall (cal recalcular aquella perspectiva).</summary>
+    public static bool NeedsRefresh(int persp, int from, int to)
+    {
+        if (!Mirall) return false;
+        return Off(persp, from, out int f1) != Off(persp, to, out int f2) || f1 != f2;
+    }
+
+    /// <summary>Canvia cada cop que es carrega una xarxa: invalida els acumuladors guardats per zona.</summary>
+    public static int Versio { get; private set; }
+
+    /// <summary>Nombre d'acumuladors a guardar per zona: 2 perspectives, buckets de rei i 2 miralls.</summary>
+    public static int Zones => 4 * InputBuckets;
+
+    /// <summary>Índex de l'acumulador guardat per a una perspectiva i la casella del seu rei.</summary>
+    public static int ZonaDe(int persp, int ksq)
+    {
+        int off = Off(persp, ksq, out int flip);
+        return (persp * InputBuckets + off / 768) * 2 + (flip != 0 ? 1 : 0);
+    }
+
+    /// <summary>Deixa una perspectiva buida (només els biaixos).</summary>
+    public static void ResetPersp(Span<short> dst) => _l0b.AsSpan(0, Hidden).CopyTo(dst);
+
+    /// <summary>Posa al dia l'acumulador guardat d'una zona: aplica només les peces que han canviat entre <paramref name="old"/> i <paramref name="now"/>.</summary>
+    public static void UpdatePersp(Span<short> acc, Span<ulong> old, ReadOnlySpan<ulong> now, int persp, int ksq)
+    {
+        int h = Hidden, off = Off(persp, ksq, out int flip);
+        for (int p = 0; p < 12; p++)
+        {
+            ulong treure = old[p] & ~now[p], posar = now[p] & ~old[p];
+            while (treure != 0 && posar != 0)
+            {
+                Suma(acc, Feat(persp, p, BitOperations.TrailingZeroCount(posar), off, flip) * h, Feat(persp, p, BitOperations.TrailingZeroCount(treure), off, flip) * h);
+                treure &= treure - 1; posar &= posar - 1;
+            }
+            for (; posar != 0; posar &= posar - 1) Suma(acc, Feat(persp, p, BitOperations.TrailingZeroCount(posar), off, flip) * h, -1);
+            for (; treure != 0; treure &= treure - 1) Suma(acc, -1, Feat(persp, p, BitOperations.TrailingZeroCount(treure), off, flip) * h);
+            old[p] = now[p];
+        }
+    }
+
+    // acc += pesos[mes..] - pesos[menys..]; -1 vol dir cap.
+    static void Suma(Span<short> acc, int mes, int menys)
+    {
+        int h = acc.Length, i = 0, step = Vector<short>.Count;
+        if (mes >= 0 && menys >= 0)
+        {
+            var a = _l0w.AsSpan(mes, h); var b = _l0w.AsSpan(menys, h);
+            for (; i <= h - step; i += step) (new Vector<short>(acc[i..]) + new Vector<short>(a[i..]) - new Vector<short>(b[i..])).CopyTo(acc[i..]);
+            for (; i < h; i++) acc[i] += (short)(a[i] - b[i]);
+        }
+        else if (mes >= 0)
+        {
+            var a = _l0w.AsSpan(mes, h);
+            for (; i <= h - step; i += step) (new Vector<short>(acc[i..]) + new Vector<short>(a[i..])).CopyTo(acc[i..]);
+            for (; i < h; i++) acc[i] += a[i];
+        }
+        else
+        {
+            var b = _l0w.AsSpan(menys, h);
+            for (; i <= h - step; i += step) (new Vector<short>(acc[i..]) - new Vector<short>(b[i..])).CopyTo(acc[i..]);
+            for (; i < h; i++) acc[i] -= b[i];
+        }
+    }
+
+    /// <summary>Carrega una xarxa aleatòria (només per a proves): coherència entre l'acumulador incremental i el calculat de zero.</summary>
+    public static bool LoadSynthetic(int inputBuckets, int hidden, int seed, bool mirall = false)
+    {
+        int nb = 8;
+        var rng = new Random(seed);
+        var s = new short[768 * inputBuckets * hidden + hidden + 2 * nb * hidden + nb];
+        for (int i = 0; i < s.Length; i++) s[i] = (short)rng.Next(-60, 61);
+        var raw = new byte[(s.Length * 2 + 63) / 64 * 64];
+        Buffer.BlockCopy(s, 0, raw, 0, s.Length * 2);
+        if (mirall) raw = raw.Concat(MarcaMirall).ToArray();
+        return Parse(raw, out _);
+    }
+
     /// <summary>Posa l'acumulador a punt per a una posició buida: només els biaixos, per a les dues perspectives.</summary>
     public static void Reset(Span<short> acc)
     {
         for (int c = 0; c < 2; c++) _l0b.AsSpan(0, Hidden).CopyTo(acc.Slice(c * Hidden, Hidden));
     }
 
-    public static void Add(Span<short> acc, int piece, int sq)
+    public static void Add(Span<short> acc, int piece, int sq, int k0, int k1)
     {
         int h = Hidden;
         for (int c = 0; c < 2; c++)
         {
             var dst = acc.Slice(c * h, h);
-            var w = _l0w.AsSpan(Feature(c, piece, sq) * h, h);
+            int off = Off(c, c == 0 ? k0 : k1, out int flip);
+            var w = _l0w.AsSpan(Feat(c, piece, sq, off, flip) * h, h);
             for (int i = 0; i < h; i++) dst[i] += w[i];
         }
     }
@@ -122,7 +251,7 @@ public static class Nnue
     /// dst = src + pesos(afegides) - pesos(tretes). <paramref name="adds"/> i <paramref name="subs"/>
     /// són parells (peça, casella): 1 o 2 afegides i 1 o 2 tretes.
     /// </summary>
-    public static void ApplyDelta(ReadOnlySpan<short> src, Span<short> dst, ReadOnlySpan<int> adds, ReadOnlySpan<int> subs)
+    public static void ApplyDelta(ReadOnlySpan<short> src, Span<short> dst, ReadOnlySpan<int> adds, ReadOnlySpan<int> subs, int k0, int k1, int omet = 0)
     {
         int h = Hidden, step = Vector<short>.Count;
         if (Vector256.IsHardwareAccelerated && h % 16 == 0)
@@ -132,10 +261,12 @@ public static class Nnue
             ref short w = ref MemoryMarshal.GetArrayDataReference(_l0w);
             for (int c = 0; c < 2; c++)
             {
+                if ((omet >> c & 1) != 0) continue; // perspectiva que es recalcula a part
+                int off = Off(c, c == 0 ? k0 : k1, out int flip);
                 ref short s = ref MemoryMarshal.GetReference(src.Slice(c * h, h));
                 ref short d = ref MemoryMarshal.GetReference(dst.Slice(c * h, h));
-                ref short a0 = ref Unsafe.Add(ref w, Feature(c, adds[0], adds[1]) * h);
-                ref short s0 = ref Unsafe.Add(ref w, Feature(c, subs[0], subs[1]) * h);
+                ref short a0 = ref Unsafe.Add(ref w, Feat(c, adds[0], adds[1], off, flip) * h);
+                ref short s0 = ref Unsafe.Add(ref w, Feat(c, subs[0], subs[1], off, flip) * h);
                 if (adds.Length == 2 && subs.Length == 2)
                 {
                     for (nuint i = 0; i < (nuint)h; i += 16)
@@ -143,14 +274,14 @@ public static class Nnue
                 }
                 else if (adds.Length == 2)
                 {
-                    ref short s1 = ref Unsafe.Add(ref w, Feature(c, subs[2], subs[3]) * h);
+                    ref short s1 = ref Unsafe.Add(ref w, Feat(c, subs[2], subs[3], off, flip) * h);
                     for (nuint i = 0; i < (nuint)h; i += 16)
                         (Vector256.LoadUnsafe(ref s, i) + Vector256.LoadUnsafe(ref a0, i) - Vector256.LoadUnsafe(ref s0, i) - Vector256.LoadUnsafe(ref s1, i)).StoreUnsafe(ref d, i);
                 }
                 else
                 {
-                    ref short a1 = ref Unsafe.Add(ref w, Feature(c, adds[2], adds[3]) * h);
-                    ref short s1 = ref Unsafe.Add(ref w, Feature(c, subs[2], subs[3]) * h);
+                    ref short a1 = ref Unsafe.Add(ref w, Feat(c, adds[2], adds[3], off, flip) * h);
+                    ref short s1 = ref Unsafe.Add(ref w, Feat(c, subs[2], subs[3], off, flip) * h);
                     for (nuint i = 0; i < (nuint)h; i += 16)
                         (Vector256.LoadUnsafe(ref s, i) + Vector256.LoadUnsafe(ref a0, i) + Vector256.LoadUnsafe(ref a1, i) - Vector256.LoadUnsafe(ref s0, i) - Vector256.LoadUnsafe(ref s1, i)).StoreUnsafe(ref d, i);
                 }
@@ -159,10 +290,12 @@ public static class Nnue
         }
         for (int c = 0; c < 2; c++)
         {
+            if ((omet >> c & 1) != 0) continue;
+            int off = Off(c, c == 0 ? k0 : k1, out int flip);
             var s = src.Slice(c * h, h);
             var d = dst.Slice(c * h, h);
-            var a0 = _l0w.AsSpan(Feature(c, adds[0], adds[1]) * h, h);
-            var s0 = _l0w.AsSpan(Feature(c, subs[0], subs[1]) * h, h);
+            var a0 = _l0w.AsSpan(Feat(c, adds[0], adds[1], off, flip) * h, h);
+            var s0 = _l0w.AsSpan(Feat(c, subs[0], subs[1], off, flip) * h, h);
             int i = 0;
             if (adds.Length == 2 && subs.Length == 2)
             {
@@ -174,7 +307,7 @@ public static class Nnue
             else if (adds.Length == 2)
             {
                 // Captura: una afegida i dues tretes.
-                var s1 = _l0w.AsSpan(Feature(c, subs[2], subs[3]) * h, h);
+                var s1 = _l0w.AsSpan(Feat(c, subs[2], subs[3], off, flip) * h, h);
                 for (; i <= h - step; i += step)
                     (new Vector<short>(s[i..]) + new Vector<short>(a0[i..]) - new Vector<short>(s0[i..]) - new Vector<short>(s1[i..])).CopyTo(d[i..]);
                 for (; i < h; i++) d[i] = (short)(s[i] + a0[i] - s0[i] - s1[i]);
@@ -182,8 +315,8 @@ public static class Nnue
             else
             {
                 // Enroc: dues afegides i dues tretes.
-                var a1 = _l0w.AsSpan(Feature(c, adds[2], adds[3]) * h, h);
-                var s1 = _l0w.AsSpan(Feature(c, subs[2], subs[3]) * h, h);
+                var a1 = _l0w.AsSpan(Feat(c, adds[2], adds[3], off, flip) * h, h);
+                var s1 = _l0w.AsSpan(Feat(c, subs[2], subs[3], off, flip) * h, h);
                 for (; i <= h - step; i += step)
                     (new Vector<short>(s[i..]) + new Vector<short>(a0[i..]) + new Vector<short>(a1[i..]) - new Vector<short>(s0[i..]) - new Vector<short>(s1[i..])).CopyTo(d[i..]);
                 for (; i < h; i++) d[i] = (short)(s[i] + a0[i] + a1[i] - s0[i] - s1[i]);

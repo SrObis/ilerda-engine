@@ -1,5 +1,30 @@
 # Canvis
 
+## 0.18.0 — Xarxa de 1024 neurones amb mirall
+
+**Problema.** La xarxa incrustada era encara la de 256 neurones de la 0.16.0, mentre que les proves amb xarxes més grans guanyaven partides.
+
+**Canvi.**
+
+- **Xarxa 768 → 1024 (×2) → 1**, amb els mateixos 8 buckets de sortida i SCReLU. Entrenada només amb posicions pròpies, 200 superbatches i WDL 0,5. Ocupa 1,6 MB dins de l'executable.
+- **Mirall horitzontal:** si el rei propi és a les columnes e-h, aquella perspectiva es mira girada. Quan el rei creua el centre, l'acumulador no es torna a sumar sencer: es recupera l'últim de la mateixa zona i s'hi apliquen només les peces que han canviat.
+- **Paràmetres ajustats per a aquesta xarxa**, amb 11.777 parelles de partides: `EvalScale` 100 → 102, `SeeCap` 80 → 100, `AspDelta` 22 → 16 i `CorrNp` 50 → 25.
+- `test` comprova també que l'acumulador incremental coincideix amb el calculat de zero, amb xarxes aleatòries: normal, amb mirall i amb buckets de rei.
+
+**Resultat.** Cada pas es va mesurar contra l'anterior (autojoc, 5+0,05, un fil):
+
+| Pas | Partides | Elo |
+|---|---|---|
+| Xarxa de 1024 amb mirall (96 superbatches) contra la de 768 sense | 1.743 | +24,6 ± 9,8 |
+| La mateixa, més entrenada (200 superbatches) | 1.454 | +10,9 ± 11,8 |
+| Aquesta versió contra la de 96 superbatches, amb els paràmetres ajustats | 5.954 | +8,8 ± 5,1 |
+
+Els passos se solapen i no s'han de sumar. Contra la 0.17.1 publicada: **+101 ± 26 Elo** (+117 =173 −24 en 314 partides, cada versió amb la seva xarxa incrustada; el matx es va aturar quan el resultat ja era clar).
+
+**Provat i no adoptat.** Xarxes amb 10 buckets de rei (−39 ± 21 Elo contra la de 768), escalar l'avaluació pel material que queda o pel comptador de les 50 jugades, i *contempt* (sense cap guany mesurable).
+
+**Compatibilitat.** `bench 12` passa de 536.783 a 605.367 nodes perquè canvien la xarxa i els paràmetres. Si es carrega una xarxa antiga amb `EvalFile`, cal posar `EvalScale` a 100.
+
 ## 0.17.1 — El mat que acabava en taules
 
 **Problema.** En una partida de torneig a Lichess, amb dama, alfil i cavall contra un rei gairebé sol, el motor anunciava «mat en 4», «mat en 3», «mat en 4»... i va acabar en taules per triple repetició. Dues causes:

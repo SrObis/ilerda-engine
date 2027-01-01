@@ -39,9 +39,15 @@ public sealed class Position
     short[] _accBuf = Array.Empty<short>();
     int _accTop;
     static int AccSize => 2 * Nnue.Hidden;
-    const int DeltaSize = 10; // [0] = n. d'afegides * 2, [1] = n. de tretes * 2, [2..5] afegides, [6..9] tretes (parells peça, casella)
+    const int DeltaSize = 13; // [0] = n. d'afegides * 2, [1] = n. de tretes * 2, [2..5] afegides, [6..9] tretes (parells peça, casella), [10..11] caselles dels reis, [12] perspectiva a recalcular (bit per color)
     readonly int[] _accDelta = new int[2049 * DeltaSize]; // una entrada per jugada feta, com _stack
     readonly bool[] _accDone = new bool[2049];
+    ulong[] _refBb = Array.Empty<ulong>(); // bitboards de després de la jugada, quan el rei canvia de bucket o de mirall (12 per jugada)
+    // Memòria per a aquests canvis: l'últim acumulador calculat de cada perspectiva, bucket i mirall, amb els bitboards
+    // que tenia. En lloc de sumar totes les peces, només s'apliquen les que han canviat des de llavors.
+    short[] _zonaAcc = Array.Empty<short>();
+    ulong[] _zonaBb = Array.Empty<ulong>();
+    int _zonaXarxa = -1;
 
     /// <summary>Acumulador NNUE de la posició actual.</summary>
     public ReadOnlySpan<short> Acc
@@ -238,8 +244,9 @@ public sealed class Position
         EnsureAcc(_accTop);
         var acc = _accBuf.AsSpan(_accTop * AccSize, AccSize);
         Nnue.Reset(acc);
+        int k0 = KingSquare(0), k1 = KingSquare(1);
         for (int sq = 0; sq < 64; sq++)
-            if (Board[sq] != -1) Nnue.Add(acc, Board[sq], sq);
+            if (Board[sq] != -1) Nnue.Add(acc, Board[sq], sq, k0, k1);
         _accDone[_accTop] = true;
     }
 
@@ -427,6 +434,15 @@ public sealed class Position
                 d[2 + na++] = rook; d[2 + na++] = rt;
             }
             d[0] = na; d[1] = ns;
+            d[10] = KingSquare(0); d[11] = KingSquare(1); d[12] = 0;
+            if (piece % 6 == Pc.King && Nnue.NeedsRefresh(us, from, to))
+            {
+                // El rei ha canviat de bucket o de mirall: es guarden els bitboards (després no hi ha tauler per a les
+                // jugades pendents) i aquella perspectiva es calcula en materialitzar, si algú la demana.
+                if (_refBb.Length < (_accTop + 1) * 12) Array.Resize(ref _refBb, Math.Max((_accTop + 1) * 12, Math.Max(_refBb.Length * 2, 160 * 12)));
+                Bb.AsSpan(0, 12).CopyTo(_refBb.AsSpan(_accTop * 12, 12));
+                d[12] = 1 << us;
+            }
             _accDone[_accTop] = false;
         }
         return true;
@@ -441,7 +457,21 @@ public sealed class Position
         for (i++; i <= _accTop; i++)
         {
             var d = _accDelta.AsSpan(i * DeltaSize, DeltaSize);
-            Nnue.ApplyDelta(_accBuf.AsSpan((i - 1) * AccSize, AccSize), _accBuf.AsSpan(i * AccSize, AccSize), d.Slice(2, d[0]), d.Slice(6, d[1]));
+            Nnue.ApplyDelta(_accBuf.AsSpan((i - 1) * AccSize, AccSize), _accBuf.AsSpan(i * AccSize, AccSize), d.Slice(2, d[0]), d.Slice(6, d[1]), d[10], d[11], d[12]);
+            if (d[12] != 0)
+            {
+                int c = d[12] == 1 ? 0 : 1, hh = Nnue.Hidden;
+                if (_zonaXarxa != Nnue.Versio)
+                {
+                    _zonaAcc = new short[Nnue.Zones * hh];
+                    _zonaBb = new ulong[Nnue.Zones * 12];
+                    for (int z = 0; z < Nnue.Zones; z++) Nnue.ResetPersp(_zonaAcc.AsSpan(z * hh, hh));
+                    _zonaXarxa = Nnue.Versio;
+                }
+                int zona = Nnue.ZonaDe(c, d[10 + c]);
+                Nnue.UpdatePersp(_zonaAcc.AsSpan(zona * hh, hh), _zonaBb.AsSpan(zona * 12, 12), _refBb.AsSpan(i * 12, 12), c, d[10 + c]);
+                _zonaAcc.AsSpan(zona * hh, hh).CopyTo(_accBuf.AsSpan(i * AccSize + c * hh, hh));
+            }
             _accDone[i] = true;
         }
     }
