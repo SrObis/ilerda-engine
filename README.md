@@ -346,7 +346,7 @@ Cada part per separat perd uns 35 Elo, i juntes es sumen. Amb tot activat el mot
 - [x] Xarxa nova amb 518 M de posicions de la 0.15.3 més les velles (v0.16.0: +237 ± 11 Elo contra la 0.15.3, 3.039 partides a 5+0,05, +1965 =915 −159, autojoc; la correcció amb taules de les dades noves i els finals jugats amb taules, provats i no adoptats: −19,8 ± 14,3 i −4,5 ± 14,2 Elo)
 - [x] Cerca més selectiva i afinada (v0.17.0: poda per SEE, ProbCut, history de continuació a l'ordenació, *improving*, *razoring* i marges afinats amb unes 27.000 partides; la versió final fa +83 ± 15 Elo en autojoc contra la primera, 808 partides; vegeu el [CHANGELOG](CHANGELOG.md))
 - [x] Mats que acabaven en taules per repetició (v0.17.1: correcció, sense pèrdua de força: +5 ± 12 Elo contra la 0.17.0, 838 partides; vegeu el [CHANGELOG](CHANGELOG.md))
-- [x] Xarxa de 1024 neurones amb mirall horitzontal, i quatre paràmetres ajustats per a ella (v0.18.0; vegeu el [CHANGELOG](CHANGELOG.md))
+- [x] Xarxa de 1024 neurones amb mirall horitzontal, i quatre paràmetres ajustats per a ella (v0.18.0: +101 ± 26 Elo contra la 0.17.1, 314 partides a 5+0,05; vegeu el [CHANGELOG](CHANGELOG.md))
 - [x] History de continuació, només a l'ordenació (v0.17.0, `ContHist`; la primera prova no es va adoptar, vegeu [History de continuació](#history-de-continuació-provada-i-no-adoptada))
 - [ ] Enviar a CCRL i CEGT, i després a les divisions baixes del TCEC
 

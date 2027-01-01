@@ -19,7 +19,7 @@
 | La mateixa, més entrenada (200 superbatches) | 1.454 | +10,9 ± 11,8 |
 | Aquesta versió contra la de 96 superbatches, amb els paràmetres ajustats | 5.954 | +8,8 ± 5,1 |
 
-Els passos se solapen i no s'han de sumar. Contra la 0.17.1 publicada: **PENDENT_MATX**.
+Els passos se solapen i no s'han de sumar. Contra la 0.17.1 publicada: **+101 ± 26 Elo** (+117 =173 −24 en 314 partides, cada versió amb la seva xarxa incrustada; el matx es va aturar quan el resultat ja era clar).
 
 **Provat i no adoptat.** Xarxes amb 10 buckets de rei (−39 ± 21 Elo contra la de 768), escalar l'avaluació pel material que queda o pel comptador de les 50 jugades, i *contempt* (sense cap guany mesurable).
 
