@@ -4,7 +4,7 @@
 
 Motor d'escacs UCI escrit en C#, fet des de zero. Ilerda és el nom romà de Lleida.
 
-**Estat:** v0.17.1 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, ponder, SEE, poda de jugades tardanes (LMP), cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 256 → 1 amb 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
+**Estat:** v0.18.0 — generador de moviments validat amb perft, cerca alfa-beta amb taula de transposició, detecció de repeticions, ordenació amb killers i history, PVS, finestres d'aspiració, poda null move, reducció iterativa interna (IIR), LMR, reverse futility i futility, extensions singulars, protocol UCI, ponder, SEE, poda de jugades tardanes (LMP), cerca multifil (Lazy SMP, opció `Threads`) i avaluació NNUE (xarxa 768 → 1024 → 1 amb mirall horitzontal i 8 buckets de sortida segons el nombre de peces, incrustada a l'executable; les taules PeSTO es conserven com a alternativa) i lectura de taules Syzygy (WDL i DTZ) de fins a 6 peces. Vegeu el [CHANGELOG](CHANGELOG.md).
 
 ## Què inclou
 
@@ -22,7 +22,7 @@ Motor d'escacs UCI escrit en C#, fet des de zero. Ilerda és el nom romà de Lle
 - Poda per SEE fora de PV i d'escac (`SeeQuiet`, `SeeCap`), poda de tranquil·les amb mal history (`HistPrune`) i ProbCut (`ProbCut`): si una captura supera beta amb marge en una cerca reduïda, el node es talla. També razoring (`Razor`) i podes que miren si l'avaluació millora (`Improving`).
 - Cerca multifil amb Lazy SMP (opció UCI `Threads`, 1 per defecte): els fils ajudants cerquen la mateixa posició amb una taula de transposició compartida sense bloquejos i el fil principal tria la jugada. Vegeu [Multifil](#multifil-lazy-smp).
 - Control de temps (`wtime`, `btime`, `winc`, `binc`, `movestogo`, `movetime`, `depth`, `infinite`), amb opció `MoveOverhead` (20 ms per defecte) i `MoveLag` (0 per defecte: reserva el retard de xarxa, en ms, de les jugades que falten; útil sense increment). Des de la 0.13.2, temps òptim i límit dur: passat l'òptim no es comença cap iteració nova, i l'òptim s'allarga si la millor jugada canvia o la puntuació cau, i s'escurça si la jugada és estable (opcions `TmDiv` 50 i `TmHard` 500 %; `Tm=0` torna a la gestió antiga). Mai més d'un terç del temps que queda.
-- Avaluació NNUE (xarxa 768 → 256 → 1 amb SCReLU, acumuladors incrementals i xarxa incrustada; opció `EvalFile`) i, com a alternativa (`EvalFile none`), l'avaluació *tapered* amb taules PeSTO.
+- Avaluació NNUE (xarxa 768 → 1024 → 1 amb SCReLU i mirall horitzontal, acumuladors incrementals i xarxa incrustada; opció `EvalFile`) i, com a alternativa (`EvalFile none`), l'avaluació *tapered* amb taules PeSTO.
 - Comandes extra: `perft N`, `divide N`, `d` (mostra el tauler) i `bench [profunditat]` (cerca de profunditat fixa, 12 per defecte, sobre 10 posicions fixes; el total de nodes serveix de signatura de la versió i és determinista amb `Threads=1`).
 - `ilerda book <línies> <fitxer> [fils] [llavor] [nodes] [marge]`: crea un llibre d'obertures EPD equilibrades per a `datagen`. Vegeu [Llibre d'obertures propi](#llibre-dobertures-propi-ilerda-book).
 - `ilerda datagen <partides> <nodes> <fitxer> [fils] [llavor] [llibre.epd]`: autojoc amb límit de nodes per generar dades d'entrenament (`FEN | puntuació | resultat`). Amb 0 partides no s'atura. Els fitxers van a `data/` (no es puja a GitHub).
@@ -40,7 +40,7 @@ dotnet run -c Release --project src/Ilerda                # mode UCI
 
 La suite de perft ha de passar sempre abans de tocar la cerca: si falla, hi ha un error al generador de moviments.
 
-`test` també comprova la signatura del `bench 12` (536.783 nodes amb un fil, constant `ExpectedBench` a `PerftSuite.cs`): si canvia sense haver tocat la cerca o la xarxa a propòsit, hi ha un error. Quan es canvia a propòsit, s'actualitza la constant. GitHub Actions (`.github/workflows/test.yml`) executa `test` a cada `push` i `pull request`.
+`test` també comprova la signatura del `bench 12` (605.367 nodes amb un fil, constant `ExpectedBench` a `PerftSuite.cs`): si canvia sense haver tocat la cerca o la xarxa a propòsit, hi ha un error. Quan es canvia a propòsit, s'actualitza la constant. GitHub Actions (`.github/workflows/test.yml`) executa `test` a cada `push` i `pull request`.
 
 Per jugar-hi, afegeix l'executable (`src/Ilerda/bin/Release/net8.0/`) a Arena, En Croissant o Cute Chess com a motor UCI.
 
@@ -190,10 +190,13 @@ Els 4 fils guanyen molt clar. `SoftTime=60` queda dins del soroll i es deixa des
 
 ## NNUE
 
-L'avaluació és una xarxa **768 → 256 (×2 perspectives) → 1** amb activació SCReLU i **8 buckets de sortida** pel nombre de peces (des de la 0.15.0), entrenada amb [bullet](https://github.com/jw1912/bullet) i incrustada a l'executable (`src/Ilerda/nets/ilerda-256.bin`). Opció UCI `EvalFile`: buida = xarxa incrustada, `none` = avaluació PeSTO, o la ruta d'un altre `quantised.bin` de bullet.
+L'avaluació és una xarxa **768 → 1024 (×2 perspectives) → 1** (256 fins a la 0.17.1) amb activació SCReLU, mirall horitzontal (des de la 0.18.0) i **8 buckets de sortida** pel nombre de peces (des de la 0.15.0), entrenada amb [bullet](https://github.com/jw1912/bullet) i incrustada a l'executable (`src/Ilerda/nets/ilerda-1024.bin`). Opció UCI `EvalFile`: buida = xarxa incrustada, `none` = avaluació PeSTO, o la ruta d'un altre `quantised.bin` de bullet.
 
-- **Característiques:** (peça, casella) des de cada bàndol, peces pròpies al bloc 0 i del rival al 384, casella girada en vertical per a les negres. No depenen del rei, així que els acumuladors s'actualitzen sumant i restant una fila de pesos per cada peça afegida o treta.
-- **Entrenament actual (0.16.0):** 518 M de posicions noves de la 0.15.3 (5.000 nodes, sense repetides) més 109 M de velles amb finals corregits amb taules, 48 superbatches a una T4 de Kaggle; +237 ± 11 Elo contra la 0.15.3 en 3.039 partides (autojoc). Vegeu el [CHANGELOG](CHANGELOG.md).
+- **Característiques:** (peça, casella) des de cada bàndol, peces pròpies al bloc 0 i del rival al 384, casella girada en vertical per a les negres. Els acumuladors s'actualitzen sumant i restant una fila de pesos per cada peça afegida o treta.
+- **Mirall (0.18.0):** si el rei propi és a les columnes e-h, aquella perspectiva es mira girada en horitzontal (columna `^ 7`), i la xarxa només ha d'aprendre la meitat de les posicions. Quan el rei creua el centre, l'acumulador d'aquella perspectiva es posa al dia des de l'últim que es va calcular a la mateixa zona, aplicant només les peces que han canviat. Un fitxer de xarxa amb mirall acaba amb la marca de 64 bytes `ILERDA-MIRALL-1`, perquè la mida és la mateixa que la d'una de normal. El motor també llegeix xarxes amb 10 buckets de rei, provades i no adoptades.
+- **Escala:** `EvalScale` (102 per defecte des de la 0.18.0) està ajustat a la xarxa incrustada. Amb una altra xarxa a `EvalFile` cal posar-hi el seu valor; per a les de la 0.17.1 i anteriors, 100.
+- **Entrenament actual (0.18.0):** totes les posicions pròpies, generades per l'Ilerda jugant contra ell mateix, 200 superbatches i WDL 0,5 a Kaggle. Vegeu el [CHANGELOG](CHANGELOG.md).
+- **Entrenament de la 0.16.0:** 518 M de posicions noves de la 0.15.3 (5.000 nodes, sense repetides) més 109 M de velles amb finals corregits amb taules, 48 superbatches a una T4 de Kaggle; +237 ± 11 Elo contra la 0.15.3 en 3.039 partides (autojoc). Vegeu el [CHANGELOG](CHANGELOG.md).
 - **Entrenament de la primera xarxa (0.15.0):** 49,9 M de posicions de `datagen` (motor 0.6.1, 5.000 nodes, obertures aleatòries) més 22 M de noves (v0.10.0, 8.000 nodes, llibre propi; vegeu més avall), deduplicades i barrejades; 20 superbatches (≈40 èpoques) a una T4 de Kaggle en 4,5 minuts. Procediment complet i format del fitxer a [tools/nnue/kaggle-bullet.md](tools/nnue/kaggle-bullet.md); el subconjunt es treu amb `tools/subset`.
 - **Velocitat:** uns 2,2 M de nodes per segon a un fil, contra uns 3,9 M amb PeSTO. Un primer producte final escalar anava a 1,0 M i quedava −40 ± 44 Elo contra PeSTO; vectoritzat va a +182 ± 51.
 - **Des de la 0.15.2**, l'acumulador és mandrós (`MakeMove` només apunta els canvis i es calcula quan l'avaluació el demana, així que les jugades podades o tallades per la taula de transposició no el paguen) i el producte final fa servir AVX2 directament (16 neurones per instrucció; amb una CPU sense AVX2 es fa servir el camí amb `Vector<T>`). Amb els mateixos nodes, `bench 12` passa d'1,81 M a 2,31 M de nodes per segon (+28 %). Vegeu el [CHANGELOG](CHANGELOG.md).
@@ -343,6 +346,7 @@ Cada part per separat perd uns 35 Elo, i juntes es sumen. Amb tot activat el mot
 - [x] Xarxa nova amb 518 M de posicions de la 0.15.3 més les velles (v0.16.0: +237 ± 11 Elo contra la 0.15.3, 3.039 partides a 5+0,05, +1965 =915 −159, autojoc; la correcció amb taules de les dades noves i els finals jugats amb taules, provats i no adoptats: −19,8 ± 14,3 i −4,5 ± 14,2 Elo)
 - [x] Cerca més selectiva i afinada (v0.17.0: poda per SEE, ProbCut, history de continuació a l'ordenació, *improving*, *razoring* i marges afinats amb unes 27.000 partides; la versió final fa +83 ± 15 Elo en autojoc contra la primera, 808 partides; vegeu el [CHANGELOG](CHANGELOG.md))
 - [x] Mats que acabaven en taules per repetició (v0.17.1: correcció, sense pèrdua de força: +5 ± 12 Elo contra la 0.17.0, 838 partides; vegeu el [CHANGELOG](CHANGELOG.md))
+- [x] Xarxa de 1024 neurones amb mirall horitzontal, i quatre paràmetres ajustats per a ella (v0.18.0; vegeu el [CHANGELOG](CHANGELOG.md))
 - [x] History de continuació, només a l'ordenació (v0.17.0, `ContHist`; la primera prova no es va adoptar, vegeu [History de continuació](#history-de-continuació-provada-i-no-adoptada))
 - [ ] Enviar a CCRL i CEGT, i després a les divisions baixes del TCEC
 

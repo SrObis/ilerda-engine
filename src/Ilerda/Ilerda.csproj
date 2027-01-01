@@ -14,7 +14,7 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <EmbeddedResource Include="nets/ilerda-256.bin" LogicalName="Ilerda.net" />
+    <EmbeddedResource Include="nets/ilerda-1024.bin" LogicalName="Ilerda.net" />
   </ItemGroup>
 
 </Project>

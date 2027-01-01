@@ -14,19 +14,19 @@ public sealed class Searcher
         public int ContHist = 1; // 1: history de continuació (jugada anterior i la d'abans) a l'ordenació
         public int LmrCut = 1; // reducció extra als nodes on s'espera un tall
         public int SeeQuiet = 12; // poda de tranquil·les que deixen material: SEE < -SeeQuiet * profunditat reduïda^2
-        public int SeeCap = 80; // poda de captures perdedores: SEE < -SeeCap * profunditat
+        public int SeeCap = 100; // poda de captures perdedores: SEE < -SeeCap * profunditat
         public int HistPrune = 1000; // poda de tranquil·les amb mal history: history < -HistPrune * profunditat
         public int QsCorr = 1; // 1: la quiescència fa servir l'avaluació corregida
         public int ProbCut = 200; // marge de ProbCut
         public int NullDeep = 1; // 1 o més: jugada nul·la amb més reducció (2 + NullDeep + profunditat / 3...)
-        public int EvalScale = 100; // percentatge de l'avaluació de la xarxa (per provar xarxes entrenades amb una altra escala)
+        public int EvalScale = 102; // percentatge de l'avaluació de la xarxa (per provar xarxes entrenades amb una altra escala)
         public int TtFail = 1; // 1: no es desa cap millor jugada quan cap no supera alfa
         public int PrunePawns = 1; // 1: les podes del bucle també es fan als finals de peons (0 = no, per por de zugzwang)
         public int HistBonus = 160; // bonus de history lineal: min(HistBonus * profunditat - HistBonus / 2, 1500); 0 = profunditat^2
         public int SingExt = 1; // 1: extensió doble si la jugada és molt singular, i negativa si no ho és i s'espera un tall
         public int RfpDepth = 6; // profunditat màxima de reverse futility
-        public int AspDelta = 22; // mitja amplada inicial de la finestra d'aspiració
-        public int CorrNp = 50; // % de la correcció per les peces de cada bàndol (0 = només la dels peons)
+        public int AspDelta = 16; // mitja amplada inicial de la finestra d'aspiració
+        public int CorrNp = 25; // % de la correcció per les peces de cada bàndol (0 = només la dels peons)
         public int QsSoft = 1; // 1: la quiescència torna la puntuació trobada, no el límit de la finestra
         public int TtEval = 1; // 1: la puntuació de la taula afina l'avaluació estàtica quan la cota és coherent
         public int Improving = 1; // 1: es poda i es redueix més si l'avaluació no millora respecte de dos plies enrere
